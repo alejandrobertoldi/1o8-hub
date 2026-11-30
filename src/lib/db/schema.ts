@@ -5095,3 +5095,27 @@ export const clientReportTexts = pgTable(
   (t) => [index("idx_client_report_texts_report").on(t.reportId, t.section, t.createdAt)],
 );
 export type ClientReportTextRow = typeof clientReportTexts.$inferSelect;
+
+/**
+ * Approval history of a client monthly report: every generate, refresh,
+ * approve, send back and reopen, with who did it and their note.
+ */
+export const clientReportEvents = pgTable(
+  "client_report_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    reportId: uuid("report_id")
+      .notNull()
+      .references(() => clientReports.id, { onDelete: "cascade" }),
+    /** generated | refreshed | approve | send_back | reopen */
+    action: varchar("action", { length: 20 }).notNull(),
+    fromStatus: varchar("from_status", { length: 20 }),
+    toStatus: varchar("to_status", { length: 20 }),
+    note: text("note"),
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: varchar("actor_name", { length: 255 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("idx_client_report_events_report").on(t.reportId, t.createdAt)],
+);
+export type ClientReportEventRow = typeof clientReportEvents.$inferSelect;

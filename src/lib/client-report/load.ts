@@ -8,6 +8,8 @@ import type { Totals } from "@/lib/kpi/values";
 import { buildClientReport, type MonthData } from "./build";
 import { periodRange, trailingPeriods } from "./period";
 import type { ClientReportData } from "./types";
+import { holdersFor, isReportStatus } from "./flow";
+import { teamsByCode } from "./flow-server";
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const MAX_LOGO_BYTES = 1_500_000;
@@ -127,12 +129,15 @@ export type ReportListRow = {
   /** Sources with data in the month. */
   sources: string[];
   report: { status: string; generatedAt: string; dataThrough: string | null } | null;
+  /** Who the report waits on (names), and whether that's the person asking. */
+  waitingOn: string[];
+  mine: boolean;
 };
 
 /** Every active client with its data sources for the month and its report, if any. */
-export async function listReports(period: string): Promise<ReportListRow[]> {
+export async function listReports(period: string, userId: string | null = null): Promise<ReportListRow[]> {
   const { start, end } = periodRange(period);
-  const [clients, sourceRows, reports] = await Promise.all([
+  const [clients, sourceRows, reports, teams] = await Promise.all([
     db.select({ code: aac.clientIdCode, name: aac.clientName, status: aac.clientStatus, raw: aac.rawData }).from(aac),
     db
       .selectDistinct({ code: sql<string>`upper(${kpiDaily.clientIdCode})`, source: kpiDaily.source })
@@ -142,6 +147,7 @@ export async function listReports(period: string): Promise<ReportListRow[]> {
       .select({ code: clientReports.clientIdCode, status: clientReports.status, generatedAt: clientReports.generatedAt, dataThrough: clientReports.dataThrough })
       .from(clientReports)
       .where(eq(clientReports.period, period)),
+    teamsByCode(),
   ]);
   const sources = new Map<string, string[]>();
   for (const r of sourceRows) sources.set(r.code, [...(sources.get(r.code) ?? []), r.source].sort());
@@ -152,6 +158,8 @@ export async function listReports(period: string): Promise<ReportListRow[]> {
     .map((c) => {
       const raw = (c.raw ?? {}) as Record<string, string>;
       const r = byCode.get(c.code.toUpperCase());
+      const team = teams.get(c.code.toUpperCase());
+      const holders = r && team ? holdersFor(isReportStatus(r.status) ? r.status : "draft", team) : null;
       return {
         code: c.code,
         name: c.name ?? c.code,
@@ -159,6 +167,8 @@ export async function listReports(period: string): Promise<ReportListRow[]> {
         projectManager: first(raw.ProjectManager_MF),
         sources: sources.get(c.code.toUpperCase()) ?? [],
         report: r ? { status: r.status, generatedAt: r.generatedAt.toISOString(), dataThrough: r.dataThrough } : null,
+        waitingOn: holders?.people.map((p) => p.name) ?? [],
+        mine: !!userId && !!holders?.people.some((p) => p.userIds.includes(userId)),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

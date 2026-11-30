@@ -6,6 +6,9 @@ import { recentWeekRanges } from "@/lib/iso-week";
 import { getStepDef, isStepSatisfied } from "@/lib/onboarding/steps";
 import { hasAsanaToken } from "@/lib/onboarding/create-asana-project";
 import { isHubStaff } from "@/lib/roles";
+import { reportsWaitingOn as clientReportsWaitingOn } from "@/lib/client-report/flow-server";
+import { STATUS_LABEL } from "@/lib/client-report/flow";
+import { periodLabel } from "@/lib/client-report/period";
 import { dueStrip, groupTasks } from "./group-tasks";
 import { accountsForUser } from "./my-accounts";
 import { assigneeKey } from "@/lib/readiness/match";
@@ -63,7 +66,7 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
   const week = recentWeekRanges(new Date(`${today}T12:00:00Z`), 2)[1];
 
   // All independent reads start together; each keeps its own section() isolation.
-  const [syncState, asanaRows, stepRows, activeAac, summary, staff, reportRows, failureRows, linkRows] = await Promise.all([
+  const [syncState, asanaRows, stepRows, activeAac, summary, staff, reportRows, failureRows, linkRows, clientReportRows] = await Promise.all([
     section(async () => (await db.select().from(asanaSyncState).where(eq(asanaSyncState.id, 1)).limit(1))[0] ?? null),
     section(() => db.select().from(asanaTasks)
       .where(and(eq(asanaTasks.completed, false), inArray(sql`lower(${asanaTasks.assigneeEmail})`, asanaEmails)))),
@@ -89,6 +92,8 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
     section(() => db.select().from(monthlyReportGenerateFailures).where(gte(monthlyReportGenerateFailures.attempts, 3))),
     // Own section, degrades silently: migration 0127 may not be applied yet.
     section(() => db.select().from(monthlyReportAsanaLinks).orderBy(desc(monthlyReportAsanaLinks.period)).limit(1)),
+    // 1o8 client monthly reports waiting on this person's review. Own section: the box must load without it.
+    section(() => clientReportsWaitingOn(person.id)),
   ]);
   const link = linkRows.data?.[0] ?? null;
   const email = person.email.toLowerCase();
@@ -108,6 +113,16 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
             ...(asanaRows.data ?? []).map((r) => ({ id: r.gid, source: "asana" as const, title: r.name, clientIdCode: r.clientIdCode, dueOn: r.dueOn, status: r.taskStatus, priority: r.priority, url: r.permalinkUrl, goLiveDate: r.goLiveDate ?? null })),
             ...subtaskTasks.filter((st) => !(asanaRows.data ?? []).some((r) => r.gid === st.id)),
             ...steps.map((s) => ({ id: s.id, source: "hub" as const, title: getStepDef(s.stepKey)?.label ?? s.stepKey, clientIdCode: s.clientIdCode, dueOn: null, status: s.status, priority: null, url: `/clients/${encodeURIComponent(s.clientIdCode)}/onboarding` })),
+            ...(clientReportRows.data ?? []).map((r) => ({
+              id: r.id,
+              source: "hub" as const,
+              title: r.status === "approved" ? `Send the ${periodLabel(r.period)} report` : `Review the ${periodLabel(r.period)} report`,
+              clientIdCode: r.code,
+              dueOn: null,
+              status: STATUS_LABEL[r.status],
+              priority: null,
+              url: `/reports/monthly/${encodeURIComponent(r.code)}/${r.period}`,
+            })),
         ];
       });
 

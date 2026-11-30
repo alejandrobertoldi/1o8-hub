@@ -9,18 +9,27 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { lastCompletedPeriod, periodLabel, periodRange, shiftPeriod } from "@/lib/client-report/period";
 import type { ReportListRow } from "@/lib/client-report/load";
+import { STATUS_LABEL, isReportStatus } from "@/lib/client-report/flow";
 import { cn } from "@/lib/utils";
 
 const SOURCE_LABEL: Record<string, string> = { shopify: "Shopify", ga4: "GA4", meta: "Meta", google_ads: "Google Ads", klaviyo: "Klaviyo" };
+const STATUS_STYLE: Record<string, string> = {
+  draft: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  am_review: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  es_review: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  approved: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  sent: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
+};
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-type ListResponse = { period: string; clients: ReportListRow[]; canGenerate: boolean };
+type ListResponse = { period: string; clients: ReportListRow[]; canGenerate: boolean; superPowers: boolean };
 
 /** Client monthly reports: one row per active client for the chosen month. */
 export default function MonthlyReportsPage() {
   const today = new Date().toISOString().slice(0, 10);
   const months = useMemo(() => Array.from({ length: 12 }, (_, i) => shiftPeriod(lastCompletedPeriod(today), -i)), [today]);
   const [period, setPeriod] = useState(months[0]);
+  const [onlyMine, setOnlyMine] = useState(false);
   const qc = useQueryClient();
 
   const { data, isLoading, error } = useQuery<ListResponse>({
@@ -44,7 +53,7 @@ export default function MonthlyReportsPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ period, code }),
         });
-        if (!res.ok) failed.push(code);
+        if (!res.ok) failed.push(((await res.json().catch(() => ({}))) as { error?: string }).error ?? code);
         setBusy((b) => {
           const n = new Set(b);
           n.delete(code);
@@ -52,13 +61,15 @@ export default function MonthlyReportsPage() {
         });
         qc.invalidateQueries({ queryKey: ["client-reports", period] });
       }
-      if (failed.length) throw new Error(`Couldn't generate: ${failed.join(", ")}`);
+      if (failed.length) throw new Error(`Couldn't generate or refresh: ${failed.join("; ")}`);
     },
     onSettled: () => setBusy(new Set()),
   });
 
   const rows = data?.clients ?? [];
   const withData = rows.filter((r) => r.sources.length);
+  const mineCount = withData.filter((r) => r.mine).length;
+  const shown = onlyMine ? withData.filter((r) => r.mine) : withData;
   const missing = withData.filter((r) => !r.report);
   const noData = rows.filter((r) => !r.sources.length);
   const monthEnd = periodRange(period).end;
@@ -89,6 +100,10 @@ export default function MonthlyReportsPage() {
           <p className="text-sm text-muted-foreground">
             {withData.length} clients with data · {withData.length - missing.length} generated
           </p>
+          <label className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />
+            Waiting on me ({mineCount})
+          </label>
         </div>
         {data?.canGenerate && missing.length > 0 && (
           <Button onClick={() => generate.mutate(missing.map((r) => r.code))} disabled={generate.isPending}>
@@ -108,7 +123,7 @@ export default function MonthlyReportsPage() {
               <th className="px-4 py-2.5 font-semibold">Client</th>
               <th className="px-4 py-2.5 font-semibold">Account manager</th>
               <th className="px-4 py-2.5 font-semibold">Data</th>
-              <th className="px-4 py-2.5 font-semibold">Report</th>
+              <th className="px-4 py-2.5 font-semibold">Review</th>
               <th className="px-4 py-2.5" />
             </tr>
           </thead>
@@ -120,7 +135,14 @@ export default function MonthlyReportsPage() {
                 </td>
               </tr>
             )}
-            {withData.map((r) => {
+            {!isLoading && onlyMine && !shown.length && (
+              <tr>
+                <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                  No reports waiting on you for {periodLabel(period)}.
+                </td>
+              </tr>
+            )}
+            {shown.map((r) => {
               const working = busy.has(r.code);
               const partial = r.report?.dataThrough && r.report.dataThrough < monthEnd;
               return (
@@ -142,7 +164,15 @@ export default function MonthlyReportsPage() {
                   <td className="px-4 py-2.5">
                     {r.report ? (
                       <div>
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold capitalize text-amber-600 dark:text-amber-400">{r.report.status}</span>
+                        <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", STATUS_STYLE[r.report.status] ?? STATUS_STYLE.draft)}>
+                          {isReportStatus(r.report.status) ? STATUS_LABEL[r.report.status] : r.report.status}
+                        </span>
+                        {r.waitingOn.length > 0 && r.report.status !== "sent" && (
+                          <span className={cn("ml-1.5 text-[11px]", r.mine ? "font-semibold text-foreground" : "text-muted-foreground")}>
+                            {r.report.status === "approved" ? "to send: " : "waiting on "}
+                            {r.mine ? "you" : r.waitingOn.join(", ")}
+                          </span>
+                        )}
                         <div className={cn("mt-1 text-[11px]", partial ? "text-red-500" : "text-muted-foreground")}>
                           Numbers from {fmtDate(r.report.generatedAt)}
                           {partial && ` · data only through ${fmtDate(`${r.report.dataThrough}T12:00:00Z`)}`}
@@ -154,7 +184,7 @@ export default function MonthlyReportsPage() {
                   </td>
                   <td className="px-4 py-2.5">
                     <div className="flex justify-end gap-1.5">
-                      {data?.canGenerate && (
+                      {data?.canGenerate && (!r.report || (["draft", "am_review", "es_review"].includes(r.report.status) && (r.mine || data.superPowers))) && (
                         <Button size="sm" variant="ghost" disabled={working || generate.isPending} onClick={() => generate.mutate([r.code])} title={r.report ? "Rebuild the numbers" : "Generate"}>
                           {working ? <Loader2 className="size-4 animate-spin" /> : r.report ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />}
                           {r.report ? "Refresh" : "Generate"}

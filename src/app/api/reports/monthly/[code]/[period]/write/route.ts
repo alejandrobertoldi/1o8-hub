@@ -4,6 +4,7 @@ export const maxDuration = 300;
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/auth-db";
 import { canEditReports } from "@/lib/client-report/access";
+import { canEditRow } from "@/lib/client-report/flow-server";
 import { getReport } from "@/lib/client-report/load";
 import { isPeriod } from "@/lib/client-report/period";
 import { isTextSection } from "@/lib/client-report/text";
@@ -23,6 +24,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   if (!isPeriod(period)) return NextResponse.json({ error: "Bad period" }, { status: 400 });
   const row = await getReport(code, period);
   if (!row) return NextResponse.json({ error: "Generate the report first" }, { status: 404 });
+  if (!(await canEditRow(row, session))) {
+    return NextResponse.json({ error: "Only the person at this review step can rewrite the report, and approved reports are locked." }, { status: 403 });
+  }
 
   const body = (await req.json().catch(() => ({}))) as { sections?: unknown; instruction?: unknown };
   const keys = Array.isArray(body.sections) ? body.sections.filter(isTextSection) : [];
