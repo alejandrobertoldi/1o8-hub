@@ -15,7 +15,13 @@ import { BILLING_TYPES, PTO_REPORT_CODE } from "@/lib/time-logs/catalog";
 const DASHBOARD_INTERNAL = "INTERNAL";
 
 /** Client code as the dashboard sees it: PTO / holidays apart ("PTO"), then 1o8's own time ("INTERNAL"). */
-const clientCode = sql<string>`case when ${timeLogs.billingType} = ${BILLING_TYPES.pto} then ${PTO_REPORT_CODE} when ${timeLogs.clientIdCode} = ${INTERNAL_CLIENT_CODE} then ${DASHBOARD_INTERNAL} else ${timeLogs.clientIdCode} end`;
+/**
+ * The constants go in as SQL literals, not bound parameters: Postgres matches a
+ * GROUP BY expression to the SELECT one only when they're identical, and two
+ * sets of placeholders ($1 vs $7) make them different.
+ */
+const lit = (v: string) => sql.raw(`'${v.replace(/'/g, "''")}'`);
+const clientCode = sql<string>`case when ${timeLogs.billingType} = ${lit(BILLING_TYPES.pto)} then ${lit(PTO_REPORT_CODE)} when ${timeLogs.clientIdCode} = ${lit(INTERNAL_CLIENT_CODE)} then ${lit(DASHBOARD_INTERNAL)} else ${timeLogs.clientIdCode} end`;
 
 /** Filter on dashboard client codes ("PTO" and "INTERNAL" split 1O8's logs by billing type). */
 function clientFilter(codes: string[]): SQL | undefined {
