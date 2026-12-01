@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   matchQuote,
+  needsLinking,
   parseQuotesExport,
   parseWebhook,
+  quoteHref,
   quoteStatusLabel,
   splitTotals,
   suggestedStage,
@@ -184,5 +186,34 @@ describe("parseQuotesExport", () => {
     expect(parseQuotesExport("Name,Total\nx,1").missing).toEqual([
       "Quote number",
     ]);
+  });
+});
+
+describe("quote links", () => {
+  it("makes Quotient's path a full URL and leaves full URLs alone", () => {
+    expect(quoteHref("/q/abc.def")).toBe("https://go.quotientapp.com/q/abc.def");
+    expect(quoteHref("https://go.quotientapp.com/q/x")).toBe("https://go.quotientapp.com/q/x");
+    expect(quoteHref("  ")).toBeNull();
+    expect(quoteHref(null)).toBeNull();
+  });
+  it("reads a number + link list as link-only rows", () => {
+    const { quotes } = parseQuotesExport("Quote number,Quote URL\n#552,/q/tok1\n553,https://go.quotientapp.com/q/tok2\n");
+    expect(quotes.map((q) => [q.quoteNumber, q.url, q.title, q.total, q.status])).toEqual([
+      ["552", "https://go.quotientapp.com/q/tok1", null, null, null],
+      ["553", "https://go.quotientapp.com/q/tok2", null, null, null],
+    ]);
+  });
+});
+
+describe("needsLinking", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  it("keeps open quotes, drops expired ones", () => {
+    expect(needsLinking({ status: "Awaiting acceptance", sentAt: "2026-06-01T00:00:00Z", settledAt: null }, now)).toBe(true);
+    expect(needsLinking({ status: "Expired", sentAt: "2026-11-20T00:00:00Z", settledAt: null }, now)).toBe(false);
+  });
+  it("keeps accepted / declined quotes for two weeks only", () => {
+    expect(needsLinking({ status: "Accepted", sentAt: "2026-11-01T00:00:00Z", settledAt: "2026-11-25T00:00:00Z" }, now)).toBe(true);
+    expect(needsLinking({ status: "Accepted", sentAt: "2026-10-01T00:00:00Z", settledAt: "2026-10-05T00:00:00Z" }, now)).toBe(false);
+    expect(needsLinking({ status: "Declined", sentAt: "2026-11-28T00:00:00Z", settledAt: null }, now)).toBe(true);
   });
 });

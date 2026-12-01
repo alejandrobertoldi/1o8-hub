@@ -9,8 +9,10 @@ import {
 import { normalizeStage, type QuoteSummary } from ".";
 import {
   matchQuote,
+  needsLinking,
   parseQuotesExport,
   parseWebhook,
+  quoteHref,
   quoteStatusLabel,
   type MatchableDeal,
   type ParsedQuote,
@@ -26,7 +28,7 @@ export function quoteSummary(q: NewBusinessQuote): QuoteSummary {
     quoteNumber: q.quoteNumber,
     title: q.title,
     status: quoteStatusLabel(q),
-    url: q.url,
+    url: quoteHref(q.url),
     monthlyTotal: num(q.monthlyTotal),
     oneTimeTotal: num(q.oneTimeTotal),
     total: num(q.total),
@@ -71,6 +73,11 @@ export async function unlinkedQuotes() {
       .orderBy(desc(sql`${newBusinessQuotes.quoteNumber}::int`));
     return rows.map((q) => ({
       ...quoteSummary(q),
+      needsLinking: needsLinking({
+        status: quoteStatusLabel(q),
+        sentAt: q.sentAt?.toISOString() ?? null,
+        settledAt: (q.acceptedAt ?? q.declinedAt)?.toISOString() ?? null,
+      }),
       forName: q.forName,
       contactName: q.contactName,
       contactEmail: q.contactEmail,
@@ -196,16 +203,14 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
         .insert(newBusinessQuotes)
         .values({ quoteNumber: q.quoteNumber, origin: "webhook", ...fields })
         .returning();
-  await db
-    .insert(newBusinessQuoteEvents)
-    .values({
-      quoteId: row.id,
-      event: e.event,
-      at: e.at,
-      by: e.by,
-      text: e.text,
-      payload: payload as object,
-    });
+  await db.insert(newBusinessQuoteEvents).values({
+    quoteId: row.id,
+    event: e.event,
+    at: e.at,
+    by: e.by,
+    text: e.text,
+    payload: payload as object,
+  });
 
   let dealId = row.opportunityId;
   if (!dealId && !row.ignored) {
@@ -268,6 +273,12 @@ export async function ignoreQuote(quoteId: string, ignored: boolean) {
  * The "Summary of Quotes" export: adds quotes the hub hasn't seen and fills
  * gaps in ones it has (a webhook's data wins). Dry run unless `apply`.
  */
+const isLinkOnly = (q: {
+  title: string | null;
+  total: number | null;
+  status: string | null;
+}) => !q.title && q.total == null && !q.status;
+
 export async function importQuotesExport(csv: string, apply: boolean) {
   const { quotes, missing } = parseQuotesExport(csv);
   if (missing.length)
@@ -280,21 +291,32 @@ export async function importQuotesExport(csv: string, apply: boolean) {
   ]);
   const byNumber = new Map(existing.map((q) => [q.quoteNumber, q]));
   const dealName = new Map(deals.map((d) => [d.id, d.prospectName]));
-  const plan = quotes.map((q) => {
-    const have = byNumber.get(q.quoteNumber);
-    const m = have?.opportunityId ? null : matchQuote(q, deals);
-    return {
-      quote: q,
-      action: have ? ("update" as const) : ("create" as const),
-      dealId: have?.opportunityId ?? m?.deal.id ?? null,
-      dealName: dealName.get(have?.opportunityId ?? m?.deal.id ?? "") ?? null,
-      matchedBy: have?.opportunityId ? "already linked" : (m?.reason ?? null),
-    };
-  });
+  const plan = quotes
+    .filter((q) => !isLinkOnly(q) || byNumber.has(q.quoteNumber))
+    .map((q) => {
+      const have = byNumber.get(q.quoteNumber);
+      const m = have?.opportunityId ? null : matchQuote(q, deals);
+      return {
+        quote: q,
+        action: have ? ("update" as const) : ("create" as const),
+        dealId: have?.opportunityId ?? m?.deal.id ?? null,
+        dealName: dealName.get(have?.opportunityId ?? m?.deal.id ?? "") ?? null,
+        matchedBy: have?.opportunityId ? "already linked" : (m?.reason ?? null),
+      };
+    });
   if (apply) {
     for (const p of plan) {
       const q = p.quote;
       const have = byNumber.get(q.quoteNumber);
+      // A links-only row (number + URL) fills in the link of a quote we have; it never creates one.
+      if (isLinkOnly(q)) {
+        if (have && q.url && have.url !== q.url)
+          await db
+            .update(newBusinessQuotes)
+            .set({ url: q.url, updatedAt: new Date() })
+            .where(eq(newBusinessQuotes.id, have.id));
+        continue;
+      }
       const status = q.status ?? null;
       const accepted =
         status && /accept|complete/.test(status)
@@ -306,6 +328,7 @@ export async function importQuotesExport(csv: string, apply: boolean) {
           : null;
       const values = {
         title: have?.title ?? q.title,
+        url: q.url ?? have?.url ?? null,
         status: have?.lastEvent ? have.status : status,
         forName: have?.forName ?? q.forName,
         contactName: have?.contactName ?? q.contactName,

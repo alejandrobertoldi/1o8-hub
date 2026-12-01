@@ -169,7 +169,7 @@ export function parseWebhook(
     quote: {
       quoteNumber,
       title: str(p.title),
-      url: str(p.quote_url),
+      url: quoteHref(str(p.quote_url)),
       status: str(p.quote_status),
       forName: str(p.for),
       contactName,
@@ -193,6 +193,41 @@ export function parseWebhook(
       views: toAmount(b.total_views),
     },
   };
+}
+
+/** Quotient sends the customer link as a path ("/q/<token>"); this makes it a full URL. */
+export const QUOTIENT_ORIGIN = "https://go.quotientapp.com";
+export function quoteHref(url: string | null | undefined): string | null {
+  const u = url?.trim();
+  if (!u) return null;
+  if (/^https?:\/\//i.test(u)) return u;
+  return `${QUOTIENT_ORIGIN}${u.startsWith("/") ? "" : "/"}${u}`;
+}
+
+const DAY = 86_400_000;
+/** Accepted or declined quotes stay in "Quotes to link" this long (a new client's win, a loss to record). */
+export const SETTLED_RECENT_DAYS = 14;
+
+/**
+ * Whether an unlinked quote still asks for a decision. Open quotes do (they
+ * are live new business). Accepted / declined ones only for two weeks: after
+ * that an unmatched accepted quote is almost always work for an existing
+ * client, not a deal. Expired ones never.
+ */
+export function needsLinking(
+  q: { status: string; sentAt: string | null; settledAt: string | null },
+  now = Date.now(),
+): boolean {
+  if (q.status === "Expired") return false;
+  if (
+    q.status === "Accepted" ||
+    q.status === "Declined" ||
+    q.status === "Completed"
+  ) {
+    const at = Date.parse(q.settledAt ?? q.sentAt ?? "");
+    return Number.isFinite(at) && now - at <= SETTLED_RECENT_DAYS * DAY;
+  }
+  return true;
 }
 
 /** Status shown for a quote, with "Expired" worked out from valid-until (Quotient sends no event for it). */
@@ -403,6 +438,8 @@ export function parseQuotesExport(text: string): {
     changed: col("Last status change"),
     sent: col("Sent when", "Quote date"),
     expiry: col("Expiry date", "Valid until"),
+    // Not in Quotient's export: a list of quote number + link (from the quotes page) fills the links in.
+    url: col("Quote URL", "URL", "Link"),
   };
   if (ix.number < 0) return { quotes: [], missing: ["Quote number"] };
   const at = (r: string[], i: number) =>
@@ -415,7 +452,7 @@ export function parseQuotesExport(text: string): {
       {
         quoteNumber,
         title: at(r, ix.title),
-        url: null,
+        url: quoteHref(at(r, ix.url)),
         status: at(r, ix.status)?.toLowerCase() ?? null,
         forName: at(r, ix.forName),
         contactName:

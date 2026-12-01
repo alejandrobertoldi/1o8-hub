@@ -14,6 +14,8 @@ type Unlinked = QuoteSummary & {
   contactEmail: string | null;
   companyName: string | null;
   sentAt: string | null;
+  /** Open, or accepted / declined in the last two weeks; the rest wait under "Show". */
+  needsLinking: boolean;
 };
 
 /** Quotient quotes the hub couldn't place: pick the deal, or set them aside (other units, tests). */
@@ -30,6 +32,7 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
     },
   );
   const [choice, setChoice] = useState<Record<string, string>>({});
+  const [showRest, setShowRest] = useState(false);
   const patch = useMutation({
     mutationFn: async ({ id, body }: { id: string; body: object }) => {
       const res = await fetch(`/api/new-business/quotes/${id}`, {
@@ -46,8 +49,10 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const quotes = data?.quotes ?? [];
-  if (!quotes.length) return null;
+  const all = data?.quotes ?? [];
+  const quotes = all.filter((q) => q.needsLinking);
+  const rest = all.filter((q) => !q.needsLinking);
+  if (!all.length) return null;
   const sorted = [...deals].sort((a, b) =>
     a.prospectName.localeCompare(b.prospectName),
   );
@@ -58,12 +63,18 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
         <Link2 className="size-4 text-brand" />
         <h2 className="text-sm font-bold">Quotes to link ({quotes.length})</h2>
         <span className="text-xs text-muted-foreground">
-          Quotient quotes the hub couldn&apos;t match to a deal. Quotes for
-          Heart Creative or Market Foundry: set them aside.
+          Open Quotient quotes the hub couldn&apos;t match to a deal, plus ones
+          accepted or declined in the last two weeks. Quotes for Heart Creative,
+          Market Foundry or work for existing clients: set them aside.
         </span>
       </header>
+      {!quotes.length && (
+        <p className="px-4 py-3 text-xs text-muted-foreground">
+          Nothing to link right now.
+        </p>
+      )}
       <ul className="divide-y">
-        {quotes.map((q) => (
+        {[...quotes, ...(showRest ? rest : [])].map((q) => (
           <li
             key={q.id}
             className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-sm"
@@ -132,6 +143,17 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
           </li>
         ))}
       </ul>
+      {rest.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowRest((v) => !v)}
+          className="w-full border-t px-4 py-2 text-left text-xs text-muted-foreground hover:text-foreground"
+        >
+          {showRest
+            ? "Hide older quotes"
+            : `Show ${rest.length} older quotes (expired, or accepted / declined over two weeks ago — mostly work for existing clients)`}
+        </button>
+      )}
     </section>
   );
 }
