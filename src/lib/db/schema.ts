@@ -4755,6 +4755,30 @@ export const timeLogs = pgTable(
 
 export type TimeLog = typeof timeLogs.$inferSelect;
 
+// ─── Hours AI reports (0148) ─────────────────────────────────────────
+// Claude's read of where the team's hours go for a date range, with what to
+// optimise. Saved so it can be reopened without paying for it again; each
+// generation is a new row and the latest for a range + scope is shown.
+export const hoursAiReports = pgTable(
+  "hours_ai_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rangeFrom: date("range_from", { mode: "string" }).notNull(),
+    rangeTo: date("range_to", { mode: "string" }).notNull(),
+    // "all" for everyone, else "team:<user id>" (an admin sees their own team).
+    scope: varchar("scope", { length: 80 }).notNull(),
+    report: jsonb("report").notNull(),
+    instruction: text("instruction"),
+    model: varchar("model", { length: 60 }),
+    costUsd: numeric("cost_usd", { precision: 8, scale: 4 }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("idx_hours_ai_reports_range").on(t.scope, t.rangeFrom, t.rangeTo, t.createdAt)]
+);
+
+export type HoursAiReport = typeof hoursAiReports.$inferSelect;
+
 // ─── Client hour estimates by department (0142) ──────────────────────
 // Monthly estimated hours per client × Department / Type of Work, edited in
 // Hours Analytics → Capacity & budget. The client's TOTAL stays in AAC

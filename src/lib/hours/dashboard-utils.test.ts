@@ -18,13 +18,38 @@ it("clientLabel maps INTERNAL to 1o8", () => {
   expect(clientLabel("PURA")).toBe("PURA");
 });
 
-it("computeKpis totals members, clients and average", () => {
-  expect(computeKpis(S)).toEqual({ totalHours: 32.5, activeMembers: 2, activeClients: 2, avgHoursPerMember: 16.25 });
+it("computeKpis totals members, clients (1o8 not counted) and average", () => {
+  expect(computeKpis(S)).toEqual({ totalHours: 32.5, workedHours: 32.5, timeOffHours: 0, activeMembers: 2, activeClients: 1, avgHoursPerMember: 16.25 });
 });
 
 it("topMembers/topClients sort by hours desc and cap at n", () => {
-  expect(topMembers(S, 1)).toEqual([{ key: "u2", label: "Bo", hours: 20 }]);
+  expect(topMembers(S, 1)).toEqual([{ key: "u2", label: "Bo", hours: 20, timeOff: 0 }]);
   expect(topClients(S, 1)).toEqual([{ key: "PURA", label: "PURA", hours: 30.5 }]);
+});
+
+describe("time off (PTO) is not a client", () => {
+  const P: Summary = {
+    byMember: [
+      { userId: "u1", name: "Ana", email: "a@x", totalHours: 32, clients: [{ clientIdCode: "PTO", hours: 32 }] },
+      { userId: "u2", name: "Bo", email: "b@x", totalHours: 10, clients: [{ clientIdCode: "PURA", hours: 6 }, { clientIdCode: "PTO", hours: 4 }] },
+    ],
+    byClient: [
+      { clientIdCode: "PTO", totalHours: 36, members: [] },
+      { clientIdCode: "PURA", totalHours: 6, members: [] },
+    ],
+    categories: [],
+  };
+  it("keeps PTO out of the client chart, the heatmap and the client count", () => {
+    expect(topClients(P, 10).map((b) => b.key)).toEqual(["PURA"]);
+    expect(buildHeatmap(P).clients.map((c) => c.code)).toEqual(["PURA"]);
+    expect(computeKpis(P)).toEqual({ totalHours: 42, workedHours: 6, timeOffHours: 36, activeMembers: 2, activeClients: 1, avgHoursPerMember: 6 });
+  });
+  it("member bars carry worked hours, with time off apart", () => {
+    expect(topMembers(P, 10)).toEqual([
+      { key: "u2", label: "Bo", hours: 6, timeOff: 4 },
+      { key: "u1", label: "Ana", hours: 0, timeOff: 32 },
+    ]);
+  });
 });
 
 it("buildHeatmap exposes member/client axes and cell lookup", () => {

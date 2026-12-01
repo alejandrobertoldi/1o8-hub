@@ -23,11 +23,13 @@ import {
   buildCategoryQuery,
   fmtHM,
   buildAgencyBreakdown,
+  isTimeOff,
   type Summary,
   type InternalBreakdownRow,
 } from "@/lib/hours/dashboard-utils";
 import { DatePicker } from "@/components/ui/date-picker";
 import { DailyHoursHeatmap } from "@/components/admin/daily-hours-heatmap";
+import { HoursAiReport } from "@/components/admin/hours-ai-report";
 import { RangeScopeDetail } from "@/components/admin/hours-entries-table";
 import { AgencyHoursBreakdown, DeptScopeToggle } from "@/components/admin/marketfoundry-hours-breakdown";
 
@@ -337,34 +339,49 @@ export function HoursDashboard() {
         <p className="text-sm text-muted-foreground">No hours logged in this range.</p>
       ) : (
         <>
-          {/* KPI tiles */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <HoursAiReport from={from} to={to} />
+
+          {/* KPI tiles — PTO / holidays are time off, not work for a client */}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             {[
-              { label: "Total hours", value: `${fmtHM(kpis.totalHours)}` },
+              { label: "Worked hours", value: fmtHM(kpis.workedHours), hint: `${fmtHM(kpis.totalHours)} logged in all` },
+              { label: "Time off", value: fmtHM(kpis.timeOffHours), hint: "PTO and holidays" },
               { label: "Active members", value: fmtNum(kpis.activeMembers) },
-              { label: "Active clients", value: fmtNum(kpis.activeClients) },
-              { label: "Avg / member", value: `${fmtHM(kpis.avgHoursPerMember)}` },
+              { label: "Active clients", value: fmtNum(kpis.activeClients), hint: "1o8's own time not counted" },
+              { label: "Avg worked / member", value: fmtHM(kpis.avgHoursPerMember) },
             ].map((k) => (
               <div key={k.label} className={CARD}>
                 <div className="text-[10px] font-bold uppercase text-muted-foreground">{k.label}</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums">{k.value}</div>
+                {k.hint && <div className="mt-0.5 text-[11px] text-muted-foreground">{k.hint}</div>}
               </div>
             ))}
           </div>
 
-          {/* Two bar charts */}
+          {/* Two bar charts: members (worked + time off in gray), clients (PTO is not a client) */}
           <div className="grid gap-4 lg:grid-cols-2">
             {[
-              { title: "All members", bars: memberBars },
-              { title: "All clients", bars: clientBars },
+              { title: "Hours by member", note: kpis.timeOffHours > 0 ? "Gray = time off" : null, bars: memberBars, stacked: true },
+              { title: "Hours by client", note: null, bars: clientBars, stacked: false },
             ].map((chart) => (
               <div key={chart.title} className={CARD}>
-                <div className="mb-2 text-sm font-medium">{chart.title}</div>
+                <div className="mb-2 flex items-baseline justify-between gap-2">
+                  <div className="text-sm font-medium">{chart.title}</div>
+                  {chart.note && <div className="text-[11px] text-muted-foreground">{chart.note}</div>}
+                </div>
                 {chart.bars.length === 0 ? (
                   <p className="py-6 text-center text-xs text-muted-foreground">No data</p>
                 ) : (
                   <ResponsiveContainer width="100%" height={Math.max(120, chart.bars.length * 34)}>
-                    <BarChart layout="vertical" data={chart.bars} margin={{ left: 8, right: 40 }}>
+                    <BarChart
+                      layout="vertical"
+                      data={chart.bars.map((b) => ({
+                        ...b,
+                        timeOff: b.timeOff ?? 0,
+                        text: b.timeOff ? `${fmtHM(b.hours)} + ${fmtHM(b.timeOff)} off` : fmtHM(b.hours),
+                      }))}
+                      margin={{ left: 8, right: chart.stacked ? 96 : 40 }}
+                    >
                       <XAxis type="number" hide />
                       <YAxis
                         type="category"
@@ -375,24 +392,25 @@ export function HoursDashboard() {
                         tickLine={false}
                       />
                       <Tooltip
-                        formatter={(v) => [`${fmtHM(Number(v))}`, "Hours"]}
+                        formatter={(v, name) => [fmtHM(Number(v)), name === "timeOff" ? "Time off" : "Worked"]}
                         contentStyle={TOOLTIP_STYLE}
                         labelStyle={{ color: "var(--muted-foreground)" }}
                         itemStyle={{ color: "var(--foreground)" }}
                         cursor={{ fill: "var(--muted)", opacity: 0.35 }}
                       />
-                      <Bar dataKey="hours" radius={[0, 4, 4, 0]}>
+                      <Bar dataKey="hours" stackId="h" radius={chart.stacked ? 0 : [0, 4, 4, 0]}>
                         {chart.bars.map((b) => (
                           <Cell key={b.key} fill={b.key === "INTERNAL" ? "var(--brand)" : "var(--chart-1)"} />
                         ))}
-                        <LabelList
-                          dataKey="hours"
-                          position="right"
-                          formatter={(v) => `${fmtHM(Number(v))}`}
-                          fill="var(--muted-foreground)"
-                          fontSize={11}
-                        />
+                        {!chart.stacked && (
+                          <LabelList dataKey="text" position="right" fill="var(--muted-foreground)" fontSize={11} />
+                        )}
                       </Bar>
+                      {chart.stacked && (
+                        <Bar dataKey="timeOff" stackId="h" fill="var(--muted-foreground)" fillOpacity={0.35} radius={[0, 4, 4, 0]}>
+                          <LabelList dataKey="text" position="right" fill="var(--muted-foreground)" fontSize={11} />
+                        </Bar>
+                      )}
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -488,7 +506,7 @@ export function HoursDashboard() {
               </div>
             </div>
             {pivot === "client"
-              ? filtered.byClient.map((c) => (
+              ? [...filtered.byClient].sort((a, b) => Number(isTimeOff(a.clientIdCode)) - Number(isTimeOff(b.clientIdCode))).map((c) => (
                   <RangeScopeDetail
                     key={c.clientIdCode}
                     label={clientLabel(c.clientIdCode)}

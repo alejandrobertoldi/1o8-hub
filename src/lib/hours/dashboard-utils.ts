@@ -3,8 +3,14 @@ export type Summary = {
   byClient: { clientIdCode: string; totalHours: number; members: { userId: string; name: string | null; hours: number }[] }[];
   categories: string[];
 };
-export type Kpis = { totalHours: number; activeMembers: number; activeClients: number; avgHoursPerMember: number };
-export type Bar = { key: string; label: string; hours: number };
+/** Worked hours leave out PTO / holidays; "active clients" leaves out 1o8's own time too. */
+export type Kpis = { totalHours: number; workedHours: number; timeOffHours: number; activeMembers: number; activeClients: number; avgHoursPerMember: number };
+/** `timeOff` is set on member bars only: hours the member was on PTO / holiday, stacked after the worked hours. */
+export type Bar = { key: string; label: string; hours: number; timeOff?: number };
+
+/** Dashboard code for PTO / holiday logs. It is not a client and never shows as one. */
+export const TIME_OFF_CODE = "PTO";
+export const isTimeOff = (code: string) => code === TIME_OFF_CODE;
 export type Heatmap = {
   members: { userId: string; label: string }[];
   clients: { code: string; label: string }[];
@@ -17,23 +23,35 @@ export function clientLabel(code: string): string {
   return code === "INTERNAL" ? "1o8" : code === "PTO" ? "PTO / Holiday" : code;
 }
 
+const timeOffOf = (m: Summary["byMember"][number]) => round2(m.clients.filter((c) => isTimeOff(c.clientIdCode)).reduce((a, c) => a + c.hours, 0));
+
 export function computeKpis(s: Summary): Kpis {
   const totalHours = round2(s.byMember.reduce((a, m) => a + m.totalHours, 0));
+  const timeOffHours = round2(s.byMember.reduce((a, m) => a + timeOffOf(m), 0));
+  const workedHours = round2(totalHours - timeOffHours);
   const activeMembers = s.byMember.length;
-  const activeClients = s.byClient.length;
-  const avgHoursPerMember = activeMembers === 0 ? 0 : round2(totalHours / activeMembers);
-  return { totalHours, activeMembers, activeClients, avgHoursPerMember };
+  const activeClients = s.byClient.filter((c) => !isTimeOff(c.clientIdCode) && c.clientIdCode !== "INTERNAL").length;
+  // Average worked time, over the people who worked at all (someone on PTO all range doesn't drag it down).
+  const workers = s.byMember.filter((m) => m.totalHours - timeOffOf(m) > 0).length;
+  const avgHoursPerMember = workers === 0 ? 0 : round2(workedHours / workers);
+  return { totalHours, workedHours, timeOffHours, activeMembers, activeClients, avgHoursPerMember };
 }
 
+/** Members by worked hours; time off rides along in `timeOff` so the chart can stack it in gray. */
 export function topMembers(s: Summary, n: number): Bar[] {
   return s.byMember
-    .map((m) => ({ key: m.userId, label: m.name ?? m.email, hours: m.totalHours }))
-    .sort((a, b) => b.hours - a.hours)
+    .map((m) => {
+      const timeOff = timeOffOf(m);
+      return { key: m.userId, label: m.name ?? m.email, hours: round2(m.totalHours - timeOff), timeOff };
+    })
+    .sort((a, b) => b.hours - a.hours || b.timeOff - a.timeOff)
     .slice(0, n);
 }
 
+/** Clients by hours. PTO / holiday is not a client, so it's left out. */
 export function topClients(s: Summary, n: number): Bar[] {
   return s.byClient
+    .filter((c) => !isTimeOff(c.clientIdCode))
     .map((c) => ({ key: c.clientIdCode, label: clientLabel(c.clientIdCode), hours: c.totalHours }))
     .sort((a, b) => b.hours - a.hours)
     .slice(0, n);
@@ -41,7 +59,7 @@ export function topClients(s: Summary, n: number): Bar[] {
 
 export function buildHeatmap(s: Summary): Heatmap {
   const members = s.byMember.map((m) => ({ userId: m.userId, label: m.name ?? m.email }));
-  const clients = s.byClient.map((c) => ({ code: c.clientIdCode, label: clientLabel(c.clientIdCode) }));
+  const clients = s.byClient.filter((c) => !isTimeOff(c.clientIdCode)).map((c) => ({ code: c.clientIdCode, label: clientLabel(c.clientIdCode) }));
   const map = new Map<string, number>();
   for (const m of s.byMember) {
     for (const c of m.clients) map.set(`${m.userId}|${c.clientIdCode}`, c.hours);
