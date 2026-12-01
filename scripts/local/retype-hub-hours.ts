@@ -12,6 +12,9 @@
  *   ... --exclude <id,id>   leave these entries as they are (CSV last column)
  *   ... --project-only      only entries on 1O890007, ignore the note match
  *   ... --apply             write the change
+ *
+ * Undo for single entries (only this person's, only ones now in "1o8 Hub"):
+ *   ... --restore "<id>=Internal Meetings,<id>=Strategy & Planning" [--apply]
  */
 import { config } from "dotenv";
 import { writeFileSync } from "node:fs";
@@ -43,10 +46,38 @@ async function main() {
   const { db } = await import("@/lib/db");
   const { timeLogs, users } = await import("@/lib/db/schema");
   const { and, eq, inArray, sql } = await import("drizzle-orm");
-  const { INTERNAL_CLIENT_CODE } = await import("@/lib/time-logs/catalog");
+  const { INTERNAL_CLIENT_CODE, isWorkType } = await import("@/lib/time-logs/catalog");
 
   const [person] = await db.select({ id: users.id, name: users.name }).from(users).where(sql`lower(${users.email}) = ${email}`).limit(1);
   if (!person) throw new Error(`No user with email ${email}`);
+
+  const restore = arg("--restore");
+  if (restore) {
+    const pairs = restore.split(",").map((p) => {
+      const [id, dept] = p.split("=").map((s) => s.trim());
+      if (!id || !isWorkType(dept)) throw new Error(`Bad --restore item "${p}" (want <id>=<department>)`);
+      return { id, dept };
+    });
+    for (const { id, dept } of pairs) {
+      const [row] = await db
+        .select({ date: timeLogs.entryDate, hours: timeLogs.hours, department: timeLogs.department, note: timeLogs.note })
+        .from(timeLogs)
+        .where(and(eq(timeLogs.id, id), eq(timeLogs.userId, person.id)))
+        .limit(1);
+      if (!row) {
+        console.log(`  ${id}: not found for ${email}, skipped`);
+        continue;
+      }
+      if (row.department !== HUB_DEPARTMENT) {
+        console.log(`  ${row.date} ${row.hours} h: already "${row.department}", skipped — ${row.note ?? ""}`);
+        continue;
+      }
+      console.log(`  ${row.date} ${row.hours} h: ${HUB_DEPARTMENT} → ${dept} — ${row.note ?? ""}`);
+      if (apply) await db.update(timeLogs).set({ department: dept, updatedAt: new Date() }).where(and(eq(timeLogs.id, id), eq(timeLogs.userId, person.id)));
+    }
+    console.log(apply ? "Restored." : "Dry run: nothing changed. Re-run with --apply to write it.");
+    process.exit(0);
+  }
 
   const logs = await db
     .select({
