@@ -5001,31 +5001,58 @@ export const newBusinessOpportunities = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     seq: integer("seq").notNull().unique(),
     prospectName: varchar("prospect_name", { length: 255 }).notNull(),
+    // 1O8 | Heart Creative | Market Foundry
+    businessUnit: varchar("business_unit", { length: 40 }).notNull().default("1O8"),
     website: text("website"),
+    industry: varchar("industry", { length: 80 }),
     contactName: varchar("contact_name", { length: 255 }),
+    contactTitle: varchar("contact_title", { length: 255 }),
     contactEmail: varchar("contact_email", { length: 255 }),
+    otherEmails: text("other_emails").array().notNull().default([]),
+    contactPhone: varchar("contact_phone", { length: 60 }),
     ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
-    // referral | inbound | outbound | event | upsell | other
+    // Lead source ids in src/lib/new-business (referral, past_client, partner, inbound…)
     source: varchar("source", { length: 20 }),
+    referredBy: varchar("referred_by", { length: 255 }),
+    // Project types (Paid Media, Amazon, Content…)
     services: text("services").array().notNull().default([]),
-    // "project" (one-off total) | "retainer" (monthly fee)
+    scopeCategory: varchar("scope_category", { length: 40 }),
+    // Beta-era value fields: read only as a fallback when the fees below are empty.
     dealType: varchar("deal_type", { length: 20 }).notNull().default("retainer"),
     value: numeric("value", { precision: 12, scale: 2 }),
-    // contact | first_meeting | building_pitch | pitch_presented | quote_sent | won | lost | on_hold
-    stage: varchar("stage", { length: 20 }).notNull().default("contact"),
+    monthlyFee: numeric("monthly_fee", { precision: 12, scale: 2 }),
+    oneTimeFee: numeric("one_time_fee", { precision: 12, scale: 2 }),
+    termMonths: integer("term_months"),
+    // quote | verbal | default | none: where the number comes from
+    valueSource: varchar("value_source", { length: 20 }).notNull().default("none"),
+    valueBasis: text("value_basis"),
+    // 0..1; null = the stage's probability
+    probabilityOverride: numeric("probability_override", { precision: 4, scale: 3 }),
+    // lead | capability_meet | discovery | proposal_sent | contract_sent | won | lost | on_hold
+    // (older rows may hold the beta ids; normalizeStage maps them)
+    stage: varchar("stage", { length: 20 }).notNull().default("lead"),
     stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }).notNull().defaultNow(),
+    lastTouchDate: date("last_touch_date", { mode: "string" }),
     nextStep: text("next_step"),
     nextStepDate: date("next_step_date", { mode: "string" }),
+    revisitDate: date("revisit_date", { mode: "string" }),
+    quoteNumbers: text("quote_numbers").array().notNull().default([]),
+    streakUrl: text("streak_url"),
     asanaUrl: text("asana_url"),
     notes: text("notes"),
+    // price | timing | chose_other | no_budget | not_fit | went_quiet | we_declined
+    lostCategory: varchar("lost_category", { length: 20 }),
     lostReason: text("lost_reason"),
+    // "sheet:<company>" for rows from Aalap's tracker, so a re-import updates instead of duplicating.
+    importKey: varchar("import_key", { length: 255 }),
     // Set when the stage becomes won / lost; cleared if it is reopened.
     closedAt: timestamp("closed_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("idx_new_business_stage").on(t.stage)],
+  // A unique index, not a constraint: drizzle-kit pushes it to a table with rows without asking to truncate.
+  (t) => [index("idx_new_business_stage").on(t.stage), uniqueIndex("uq_new_business_import_key").on(t.importKey)],
 );
 export type NewBusinessOpportunity = typeof newBusinessOpportunities.$inferSelect;
 
@@ -5042,6 +5069,65 @@ export const newBusinessStageHistory = pgTable(
     changedBy: uuid("changed_by").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [index("idx_new_business_history_opp").on(t.opportunityId, t.enteredAt)],
+);
+
+/**
+ * Quotient quotes, one row per quote number, kept current by Quotient's
+ * webhooks (/api/webhooks/quotient/<secret>) and its CSV export. Linked to a
+ * deal by quote number, contact email or company domain; unlinked ones show
+ * under "Quotes to link". `ignored` hides quotes for other business units.
+ */
+export const newBusinessQuotes = pgTable(
+  "new_business_quotes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    quoteNumber: varchar("quote_number", { length: 20 }).notNull().unique(),
+    title: text("title"),
+    url: text("url"),
+    status: varchar("status", { length: 40 }),
+    forName: varchar("for_name", { length: 255 }),
+    contactName: varchar("contact_name", { length: 255 }),
+    contactEmail: varchar("contact_email", { length: 255 }),
+    companyName: varchar("company_name", { length: 255 }),
+    currency: varchar("currency", { length: 10 }),
+    total: numeric("total", { precision: 12, scale: 2 }),
+    monthlyTotal: numeric("monthly_total", { precision: 12, scale: 2 }),
+    oneTimeTotal: numeric("one_time_total", { precision: 12, scale: 2 }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    validUntil: date("valid_until", { mode: "string" }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    declinedAt: timestamp("declined_at", { withTimezone: true }),
+    views: integer("views").notNull().default(0),
+    lastEvent: varchar("last_event", { length: 40 }),
+    lastEventAt: timestamp("last_event_at", { withTimezone: true }),
+    // webhook | export | manual
+    origin: varchar("origin", { length: 20 }).notNull().default("webhook"),
+    opportunityId: uuid("opportunity_id").references(() => newBusinessOpportunities.id, { onDelete: "set null" }),
+    ignored: boolean("ignored").notNull().default(false),
+    raw: jsonb("raw"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("idx_new_business_quotes_opp").on(t.opportunityId)],
+);
+export type NewBusinessQuote = typeof newBusinessQuotes.$inferSelect;
+
+/** Every Quotient webhook event received, for the deal timeline. */
+export const newBusinessQuoteEvents = pgTable(
+  "new_business_quote_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    quoteId: uuid("quote_id")
+      .notNull()
+      .references(() => newBusinessQuotes.id, { onDelete: "cascade" }),
+    event: varchar("event", { length: 40 }).notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    by: varchar("by", { length: 255 }),
+    text: text("text"),
+    payload: jsonb("payload"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("idx_new_business_quote_events_quote").on(t.quoteId, t.at)],
 );
 
 // ─── Client monthly reports (1o8, built on kpi_daily) ─────────────────

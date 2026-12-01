@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { canUseNewBusiness, isPitchProjectNumber, opportunitySchema, pipelineTotals, pitchProjectNumber } from ".";
+import {
+  canUseNewBusiness,
+  dealProbability,
+  firstYearValue,
+  isPitchProjectNumber,
+  normalizeSource,
+  normalizeStage,
+  opportunitySchema,
+  pipelineTotals,
+  pitchProjectNumber,
+} from ".";
 
 describe("pitch project numbers", () => {
   it("pads the sequence under 1O87", () => {
@@ -33,23 +43,116 @@ describe("canUseNewBusiness", () => {
 
 describe("opportunitySchema", () => {
   it("normalises empty optional fields to null", () => {
-    const r = opportunitySchema.parse({ prospectName: " Griller's Gold ", website: "", contactEmail: "", ownerId: "", source: "", value: null });
-    expect(r).toMatchObject({ prospectName: "Griller's Gold", website: null, contactEmail: null, ownerId: null, source: null, value: null, stage: "contact", dealType: "retainer" });
+    const r = opportunitySchema.parse({
+      prospectName: " Griller's Gold ",
+      website: "",
+      contactEmail: "",
+      ownerId: "",
+      source: "",
+      monthlyFee: null,
+    });
+    expect(r).toMatchObject({
+      prospectName: "Griller's Gold",
+      website: null,
+      contactEmail: null,
+      ownerId: null,
+      source: null,
+      monthlyFee: null,
+      stage: "lead",
+      businessUnit: "1O8",
+      valueSource: "none",
+    });
   });
   it("rejects an unknown stage", () => {
-    expect(opportunitySchema.safeParse({ prospectName: "X", stage: "signed" }).success).toBe(false);
+    expect(
+      opportunitySchema.safeParse({ prospectName: "X", stage: "signed" })
+        .success,
+    ).toBe(false);
   });
 });
 
-describe("pipelineTotals", () => {
-  it("keeps retainers and projects apart and skips closed deals", () => {
+describe("stages", () => {
+  it("maps beta stage and source ids onto the new lists", () => {
+    expect(normalizeStage("contact")).toBe("lead");
+    expect(normalizeStage("quote_sent")).toBe("proposal_sent");
+    expect(normalizeStage("won")).toBe("won");
+    expect(normalizeSource("upsell")).toBe("past_client");
+  });
+  it("uses the override only on open deals", () => {
+    expect(dealProbability({ stage: "lead", probabilityOverride: 0.75 })).toBe(
+      0.75,
+    );
+    expect(dealProbability({ stage: "lead", probabilityOverride: null })).toBe(
+      0.1,
+    );
+    expect(dealProbability({ stage: "won", probabilityOverride: 0.75 })).toBe(
+      1,
+    );
+  });
+});
+
+describe("values", () => {
+  it("first-year value is monthly × term (max 12) plus one-time", () => {
+    expect(
+      firstYearValue({ monthlyFee: 5000, oneTimeFee: null, termMonths: null }),
+    ).toBe(60_000);
+    expect(
+      firstYearValue({ monthlyFee: 2500, oneTimeFee: 1000, termMonths: 3 }),
+    ).toBe(8_500);
+    expect(
+      firstYearValue({
+        monthlyFee: null,
+        oneTimeFee: 29_600,
+        termMonths: null,
+      }),
+    ).toBe(29_600);
+    expect(
+      firstYearValue({ monthlyFee: null, oneTimeFee: null, termMonths: null }),
+    ).toBeNull();
+  });
+  it("totals open deals only and counts estimates and gaps", () => {
     const t = pipelineTotals([
-      { stage: "building_pitch", dealType: "retainer", value: 10_000 },
-      { stage: "quote_sent", dealType: "project", value: 20_000 },
-      { stage: "won", dealType: "retainer", value: 5_000 },
-      { stage: "contact", dealType: "retainer", value: null },
+      {
+        stage: "discovery",
+        monthlyFee: 10_000,
+        oneTimeFee: null,
+        termMonths: null,
+        probabilityOverride: null,
+        valueSource: "default",
+      },
+      {
+        stage: "proposal_sent",
+        monthlyFee: null,
+        oneTimeFee: 20_000,
+        termMonths: null,
+        probabilityOverride: null,
+        valueSource: "quote",
+      },
+      {
+        stage: "won",
+        monthlyFee: 5_000,
+        oneTimeFee: null,
+        termMonths: null,
+        probabilityOverride: null,
+        valueSource: "quote",
+      },
+      {
+        stage: "lead",
+        monthlyFee: null,
+        oneTimeFee: null,
+        termMonths: null,
+        probabilityOverride: null,
+        valueSource: "none",
+      },
     ]);
-    expect(t.retainer).toEqual({ total: 10_000, weighted: 4_000, count: 2 });
-    expect(t.project).toEqual({ total: 20_000, weighted: 15_000, count: 1 });
+    expect(t).toMatchObject({
+      count: 3,
+      monthly: 10_000,
+      oneTime: 20_000,
+      firstYear: 140_000,
+      noValue: 1,
+      estimates: 1,
+    });
+    expect(t.weightedFirstYear).toBe(120_000 * 0.4 + 20_000 * 0.5);
   });
 });

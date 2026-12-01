@@ -1,6 +1,6 @@
 # New Business v2: plan
 
-Status: draft for review, 2026-11-30. Nothing built yet.
+Status: decisions taken 2026-12-01; first build (import + Quotient) done, see "As built" at the end.
 
 ## Why
 
@@ -54,6 +54,7 @@ Drop: the "In Streak?" and "Streak Box Link" columns (the hub becomes the pipeli
 What Quotient offers (from its help pages):
 
 - **No public REST API.** We cannot pull quotes on demand.
+- **Export**: Account Settings → Import / Export Data → "Summary of Quotes" (quote number, title, for name, contact, email, total, currency, status, last status change, sent, expiry). One file per year, by the year the quote was sent; no line items (a separate "Quotes with Price Items" export has them). Drafts are not included.
 - **Webhooks** (admin only, Account Settings → Webhooks) for six events: quote sent, customer viewed, quote accepted, quote completed, quote declined, customer asked a question.
 - The payload carries the quote number, title, link, status, totals, valid-until date, client contact (name, email, company) and line items, including subscription items.
 - Failed deliveries are retried at 5, 10 and 15 minutes; after three failures every webhook pauses and the admin is emailed. Logs are kept 7 days.
@@ -148,3 +149,28 @@ Keep the existing `new-business` section permission. Owners see everything; Jake
 4. **Quotient**: who is the admin who can add the webhook, and is webhooks included in our plan?
 5. **Default values**: the sheet fills unknown fees with defaults ($3,750 Market Foundry, $8,000 1O8 / Heart). Keep defaults, marked as "default estimate", or leave blank so the gap is visible?
 6. **Who sees it**: Jake, Aalap, owners; anyone at Heart Creative or Market Foundry?
+
+## Decisions (2026-12-01)
+
+1. **Streak**: the hub is the pipeline from now on; the Streak box link is kept on each deal while Aalap still tracks Gmail there (until phase 6).
+2. **Business units**: only **1O8** deals are imported and tracked. Heart Creative and Market Foundry stay in the sheet. The field stays, so other units can be added later.
+3. **Value**: monthly and one-time are kept separately, plus **first-year value** (monthly × term, 12 months at most, + one-time). The ÷ 6 rule is dropped; the import reads the one-time fee back out of the sheet's "$X one-time / 6" notes.
+4. **Quotient**: the user has access (admin needed for webhooks).
+5. **Defaults**: kept, marked "estimate" (value source = Default estimate), so totals match the sheet and the gap is visible.
+6. **Access**: owners, Jake and Aalap (the existing `new-business` section). Nobody outside 1o8.
+
+## As built (2026-12-01)
+
+Scope is narrower than phase 1: deals keep one table (no separate companies/contacts/activities yet), and cadences wait for phase 4.
+
+- **Deal fields** (`new_business_opportunities`): business unit, industry, contact title/phone/other emails, lead source (the sheet's list) and referred by, project types, scope category, monthly fee, one-time fee, term, value source + basis, probability override, last touch, revisit date, quote numbers, Streak link, lost category. Beta rows keep working: old stage and source ids map onto the new ones (`normalizeStage`, `normalizeSource`) and the old `value` is read as a monthly or one-time fee until edited.
+- **Stages**: Lead 10% → Capability meet 25% → Audit / discovery 40% → Proposal sent 50% → Contract sent 75% → Won / Lost / On hold, each with its exit criteria.
+- **Sheet import** (`src/lib/new-business/sheet-import.ts`, Import → "Aalap's tracker"): the Prospects tab downloaded as CSV; 1O8 rows only; dry run first; re-running updates the same deals (`import_key = sheet:<company>`). Sheet stage mapping as above; "Pitched-Contract Sent" becomes Contract sent when a contract/MSA is mentioned, and On hold when the next step starts with "On hold". A probability that differs from the sheet's own stage default is kept as an override. Quote numbers (#552…) are read from the notes.
+- **Quotient** (`quotient.ts`, `quotes-server.ts`):
+  - Webhook `POST /api/webhooks/quotient/<QUOTIENT_WEBHOOK_SECRET>` stores each quote (`new_business_quotes`) and event (`new_business_quote_events`), splits line items into monthly (subscription items) and one-time, and links the quote by quote number → contact email → email domain (not free mail) → company name. Ties stay unlinked.
+  - A linked "quote sent / accepted" sets the deal's value from the quote unless it already came from a quote.
+  - The deal dialog lists its quotes and suggests the stage (accepted → Won, declined → Lost, sent → Proposal sent); the owner confirms.
+  - "Quotes to link" on the page: link by hand, or "Not a 1O8 deal" (ignored).
+  - Import → "Quotient quotes" takes the Summary of Quotes export for past quotes (no line items, so it only adds quote numbers to deals).
+- **Board**: tiles (open monthly + weighted, first-year value + weighted, follow-up health: overdue / no next step / no value / estimates, hours), board and sortable list views, owner filter.
+- Not yet: emailing the owner on quote events, timeline of quote events on the deal, cadences, companies/contacts split, forecast reports.
