@@ -54,7 +54,7 @@ import { ClrAttributeImport } from "@/components/onboarding/clr-attribute-import
 import { AlrLinkAndMerge } from "@/components/onboarding/alr-link-and-merge";
 import { ClientMark } from "@/components/onboarding/client-mark";
 import { DEFAULT_CLIENT_SECTIONS } from "@/lib/permissions";
-import { ARCHIVED_STEP_GROUPS, isStepSatisfied, OPTIONAL_STEP_KEYS, PARENT_GROUP_LABELS } from "@/lib/onboarding/steps";
+import { ARCHIVED_STEP_GROUPS, ASANA_CLIENT_TEMPLATE, isStepSatisfied, OPTIONAL_STEP_KEYS, PARENT_GROUP_LABELS } from "@/lib/onboarding/steps";
 import { ClientChecklistPanel } from "@/components/onboarding/client-checklist";
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -129,14 +129,6 @@ function clientStatusClass(status?: string | null): string {
   if (s === "prospect") return "text-brand";
   if (s === "inactive") return "text-red-500";
   return "text-muted-foreground";
-}
-
-// Onboarding template chip color (distinct from the status colors above).
-function clientTypeChipClass(type?: string | null): string {
-  const t = (type ?? "").toUpperCase();
-  if (t === "AIA") return "bg-brand/15 text-orange-800 border border-brand/30 dark:text-brand";
-  if (t === "NTA") return "bg-purple-50 text-purple-700 border border-purple-300 dark:bg-[var(--brand-nta)]/15 dark:text-[var(--brand-nta)] dark:border-[var(--brand-nta)]/30";
-  return "bg-stone-200 text-stone-700 dark:bg-muted dark:text-muted-foreground";
 }
 
 // ── Step action map ────────────────────────────────────────────────
@@ -1436,9 +1428,11 @@ function StepCard({
     </div></div></body></html>
   ` : "";
 
+  // setup_asana is done by hand in Asana (duplicate the template), then linked below.
   const canRun =
     !isManualStep &&
     !hasCustomInput &&
+    step.key !== "setup_asana" &&
     (step.status === "pending" || step.status === "failed");
 
   const isSubstep = !!step.parent;
@@ -1859,20 +1853,71 @@ function StepCard({
             </>
           )}
 
-          {/* setup_asana: always show project ID + link form, regardless of status */}
+          {/* setup_asana: duplicate the template in Asana by hand, then link the copy here */}
           {step.key === "setup_asana" && (() => {
             const meta = step.metadata && typeof step.metadata === "object" ? (step.metadata as Record<string, unknown>) : null;
             const gid = meta && typeof meta.projectGid === "string" ? meta.projectGid : null;
             const url = meta && typeof meta.projectUrl === "string" ? meta.projectUrl : null;
+            const suggestedName = `${clientIdCode} - ${clientName || "Client Name"}`;
+            const linkForm = (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={linkProjectInput}
+                    onChange={(e) => setLinkProjectInput(e.target.value)}
+                    placeholder="Paste the new Asana project's URL"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && linkProjectInput.trim()) linkProjectMutation.mutate(linkProjectInput.trim());
+                      if (e.key === "Escape") { setShowLinkProject(false); setLinkProjectInput(""); }
+                    }}
+                    disabled={linkProjectMutation.isPending}
+                    className="h-7 flex-1 min-w-0 rounded-md border border-border bg-background px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+                  />
+                  <Button size="sm" variant="outline" onClick={() => linkProjectMutation.mutate(linkProjectInput.trim())} disabled={linkProjectMutation.isPending || !linkProjectInput.trim()} className="h-7 px-2 text-[11px]">
+                    {linkProjectMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : "Link"}
+                  </Button>
+                  {gid && (
+                    <button
+                      onClick={() => { setShowLinkProject(false); setLinkProjectInput(""); }}
+                      className="text-muted-foreground hover:text-foreground text-[11px] px-1"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+                {linkProjectMutation.error && (
+                  <p className="text-[10px] text-[var(--brand-red)]">{linkProjectMutation.error.message}</p>
+                )}
+              </div>
+            );
+            if (!gid) {
+              return (
+                <div className="mt-3 space-y-2 rounded-lg border border-dashed p-3">
+                  <ol className="list-decimal space-y-1 pl-4 text-[11px] text-muted-foreground">
+                    <li>
+                      Open the template{" "}
+                      <a href={ASANA_CLIENT_TEMPLATE.url} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--brand)] hover:underline">
+                        {ASANA_CLIENT_TEMPLATE.name} &rarr;
+                      </a>
+                    </li>
+                    <li>
+                      In Asana, open the project menu (&#8942; next to its name) &rarr; <strong className="text-foreground">Duplicate</strong>. Keep every option ticked so its rules, forms, fields and members come along.
+                    </li>
+                    <li>
+                      Name it <strong className="text-foreground">{suggestedName}</strong>, in the {ASANA_CLIENT_TEMPLATE.team} team.
+                    </li>
+                    <li>Paste the new project&apos;s URL here and press Link. The step completes and the onboarding tasks sync with it.</li>
+                  </ol>
+                  {linkForm}
+                </div>
+              );
+            }
             return (
               <div className="mt-2 space-y-1.5">
                 <div className="flex items-center gap-2 text-[10px]">
                   <span className="text-muted-foreground">Project ID:</span>
-                  {gid ? (
-                    <code className="font-mono text-foreground/80">{gid}</code>
-                  ) : (
-                    <code className="font-mono text-[var(--brand-red)]">not linked</code>
-                  )}
+                  <code className="font-mono text-foreground/80">{gid}</code>
                   {url && (
                     <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--brand)] hover:underline">
                       Open in Asana &rarr;
@@ -1884,37 +1929,10 @@ function StepCard({
                     onClick={() => setShowLinkProject(true)}
                     className="text-[10px] text-muted-foreground hover:text-foreground hover:underline"
                   >
-                    {gid ? "Replace linked project →" : "Link an existing Asana project →"}
+                    Replace linked project &rarr;
                   </button>
                 ) : (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={linkProjectInput}
-                        onChange={(e) => setLinkProjectInput(e.target.value)}
-                        placeholder="Paste Asana project URL or GID"
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && linkProjectInput.trim()) linkProjectMutation.mutate(linkProjectInput.trim());
-                          if (e.key === "Escape") { setShowLinkProject(false); setLinkProjectInput(""); }
-                        }}
-                        disabled={linkProjectMutation.isPending}
-                        className="h-7 flex-1 min-w-0 rounded-md border border-border bg-background px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
-                      />
-                      <Button size="sm" variant="outline" onClick={() => linkProjectMutation.mutate(linkProjectInput.trim())} disabled={linkProjectMutation.isPending || !linkProjectInput.trim()} className="h-7 px-2 text-[11px]">
-                        {linkProjectMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : "Link"}
-                      </Button>
-                      <button
-                        onClick={() => { setShowLinkProject(false); setLinkProjectInput(""); }}
-                        className="text-muted-foreground hover:text-foreground text-[11px] px-1"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                    {linkProjectMutation.error && (
-                      <p className="text-[10px] text-[var(--brand-red)]">{linkProjectMutation.error.message}</p>
-                    )}
-                  </div>
+                  linkForm
                 )}
               </div>
             );
@@ -2143,268 +2161,6 @@ function AssignTeamInline({
         </div>
       </div>
       <div className="border-t border-dashed" />
-    </>
-  );
-}
-
-// ── Combined Setup Card (Create Client + Assign Team + Setup Asana) ──
-
-function CombinedSetupCard({
-  createStep,
-  assignTeamStep,
-  asanaStep,
-  clientIdCode,
-  onEditClient,
-  allSteps,
-  teamMembers,
-}: {
-  createStep: OnboardingStep;
-  assignTeamStep?: OnboardingStep;
-  asanaStep: OnboardingStep;
-  clientIdCode: string;
-  onEditClient: () => void;
-  allSteps: OnboardingStep[];
-  teamMembers: TeamMember[];
-}) {
-  const asanaMutation = useStepAction(clientIdCode, asanaStep.key);
-  const qc = useQueryClient();
-  const asanaManualComplete = useMutation({
-    mutationFn: async () => {
-      const url = `/api/clients/${encodeURIComponent(clientIdCode)}/onboarding/${asanaStep.key}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ manualComplete: true }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: "Request failed" }));
-        throw new Error(data.error || `Failed (${res.status})`);
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["onboarding", clientIdCode] });
-    },
-  });
-  const [showLinkProject, setShowLinkProject] = useState(false);
-  const [linkProjectInput, setLinkProjectInput] = useState("");
-  const linkProjectMutation = useMutation({
-    mutationFn: async (input: string) => {
-      const res = await fetch(`/api/clients/${encodeURIComponent(clientIdCode)}/onboarding/${asanaStep.key}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ linkExistingProjectGid: input }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: "Request failed" }));
-        throw new Error(data.error || `Failed (${res.status})`);
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setShowLinkProject(false);
-      setLinkProjectInput("");
-      qc.invalidateQueries({ queryKey: ["onboarding", clientIdCode] });
-      qc.invalidateQueries({ queryKey: ["asana-task", clientIdCode] });
-    },
-  });
-  const createConfig = STATUS_CONFIG[createStep.status];
-  const asanaConfig = STATUS_CONFIG[asanaStep.status];
-  const CreateIcon = createConfig.icon;
-  const AsanaIcon = asanaConfig.icon;
-
-  return (
-    <div className="rounded-xl border bg-card text-card-foreground overflow-hidden">
-      <div className="p-5 space-y-4">
-        {/* Subtask 1: Create Client */}
-        <div className="flex items-start gap-3">
-          <div className={`mt-0.5 ${createConfig.className}`}>
-            <CreateIcon className="size-5" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-0.5">
-              <h3 className="text-sm font-semibold">{createStep.label}</h3>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${createConfig.badgeClassName}`}>
-                {createConfig.label}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">{createStep.description}</p>
-          </div>
-          {createStep.status === "completed" && (
-            <Button size="sm" variant="outline" onClick={onEditClient} className="gap-1.5 text-muted-foreground shrink-0">
-              <Pencil className="size-3" /> Edit
-            </Button>
-          )}
-        </div>
-
-        <div className="border-t border-dashed" />
-
-        {/* Subtask 2: Assign Team */}
-        {assignTeamStep && (
-          <AssignTeamInline step={assignTeamStep} clientIdCode={clientIdCode} teamMembers={teamMembers} />
-        )}
-
-        {/* Subtask 3: Setup Asana */}
-        <div className="flex items-start gap-3">
-          <div className={`mt-0.5 ${asanaConfig.className}`}>
-            <AsanaIcon className={`size-5 ${asanaStep.status === "in_progress" ? "animate-spin" : ""}`} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-0.5">
-              <h3 className="text-sm font-semibold">{asanaStep.label}</h3>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${asanaConfig.badgeClassName}`}>
-                {asanaConfig.label}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">{asanaStep.description}</p>
-            {asanaStep.status === "completed" && asanaStep.completedAt && (
-              <p className="text-[10px] text-muted-foreground mt-1">
-                Completed{" "}
-                {new Date(asanaStep.completedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                {asanaStep.completedBy && asanaStep.completedBy !== "auto" ? ` by ${asanaStep.completedBy}` : ""}
-                {asanaStep.metadata && typeof asanaStep.metadata === "object" && "tasksCreated" in asanaStep.metadata ? ` — ${asanaStep.metadata.tasksCreated} tasks created` : ""}
-              </p>
-            )}
-            {(() => {
-              const meta = asanaStep.metadata && typeof asanaStep.metadata === "object" ? (asanaStep.metadata as Record<string, unknown>) : null;
-              const gid = meta && typeof meta.projectGid === "string" ? meta.projectGid : null;
-              const url = meta && typeof meta.projectUrl === "string" ? meta.projectUrl : null;
-              return (
-                <div className="flex items-center gap-2 mt-1 text-[10px]">
-                  <span className="text-muted-foreground">Project ID:</span>
-                  {gid ? (
-                    <code className="font-mono text-foreground/80">{gid}</code>
-                  ) : (
-                    <code className="font-mono text-[var(--brand-red)]">not linked</code>
-                  )}
-                  {url && (
-                    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--brand)] hover:underline">
-                      Open in Asana &rarr;
-                    </a>
-                  )}
-                </div>
-              );
-            })()}
-            {asanaStep.status === "failed" && asanaStep.metadata && "error" in asanaStep.metadata && (
-              <p className="text-[10px] text-[var(--brand-red)] mt-1">Error: {String(asanaStep.metadata.error)}</p>
-            )}
-            {asanaMutation.error && (
-              <p className="text-[10px] text-[var(--brand-red)] mt-1">{asanaMutation.error.message}</p>
-            )}
-          </div>
-          <div className="shrink-0 flex items-center gap-2">
-            {(asanaStep.status === "pending" || asanaStep.status === "failed") && (
-              <>
-                <Button size="sm" onClick={() => asanaMutation.mutate(undefined)} disabled={asanaMutation.isPending} className="gap-1.5">
-                  {asanaMutation.isPending ? <><Loader2 className="size-3.5 animate-spin" /> Running…</> : <><Play className="size-3.5" /> Run</>}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => asanaManualComplete.mutate()} disabled={asanaManualComplete.isPending} className="gap-1.5 text-muted-foreground">
-                  {asanaManualComplete.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <><CheckCircle2 className="size-3.5" /> Mark Complete</>}
-                </Button>
-              </>
-            )}
-            {asanaStep.status === "completed" && (
-              <Button size="sm" variant="outline" onClick={() => asanaManualComplete.mutate()} disabled={asanaManualComplete.isPending} className="gap-1.5 text-muted-foreground">
-                {asanaManualComplete.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <><Pencil className="size-3" /> Edit</>}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Link existing Asana project — always available (also lets admin replace a wrong link) */}
-        {true && (
-          <div className="pl-8">
-            {!showLinkProject ? (
-              <button
-                onClick={() => setShowLinkProject(true)}
-                className="text-[10px] text-muted-foreground hover:text-foreground hover:underline"
-              >
-                Or link an existing Asana project →
-              </button>
-            ) : (
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={linkProjectInput}
-                    onChange={(e) => setLinkProjectInput(e.target.value)}
-                    placeholder="Paste Asana project URL or GID"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && linkProjectInput.trim()) linkProjectMutation.mutate(linkProjectInput.trim());
-                      if (e.key === "Escape") { setShowLinkProject(false); setLinkProjectInput(""); }
-                    }}
-                    disabled={linkProjectMutation.isPending}
-                    className="h-7 flex-1 min-w-0 rounded-md border border-border bg-background px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
-                  />
-                  <Button size="sm" variant="outline" onClick={() => linkProjectMutation.mutate(linkProjectInput.trim())} disabled={linkProjectMutation.isPending || !linkProjectInput.trim()} className="h-7 px-2 text-[11px]">
-                    {linkProjectMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : "Link"}
-                  </Button>
-                  <button
-                    onClick={() => { setShowLinkProject(false); setLinkProjectInput(""); }}
-                    className="text-muted-foreground hover:text-foreground text-[11px] px-1"
-                  >
-                    Cancel
-                  </button>
-                </div>
-                {linkProjectMutation.error && (
-                  <p className="text-[10px] text-[var(--brand-red)]">{linkProjectMutation.error.message}</p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Subtask 4: Set Starting Day */}
-        {asanaStep.status === "completed" && (() => {
-          const sdStep = allSteps.find((s: OnboardingStep) => s.key === "setup_timeline");
-          return sdStep ? <StartingDayInline step={sdStep} clientIdCode={clientIdCode} /> : null;
-        })()}
-
-      </div>
-    </div>
-  );
-}
-
-function StartingDayInline({ step, clientIdCode }: { step: OnboardingStep; clientIdCode: string }) {
-  const config = STATUS_CONFIG[step.status];
-  const Icon = config.icon;
-  const qc = useQueryClient();
-  const startDate = step.metadata && typeof step.metadata === "object" && "startDate" in step.metadata
-    ? String(step.metadata.startDate) : "";
-
-  const saveMutation = useMutation({
-    mutationFn: async (date: string) => {
-      const res = await fetch(`/api/clients/${clientIdCode}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ field: "OnboardingDate", value: date || "" }),
-      });
-      if (!res.ok) throw new Error("Failed");
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["onboarding", clientIdCode] });
-      qc.invalidateQueries({ queryKey: ["client-detail", clientIdCode] });
-      toast.success("Starting day saved");
-    },
-  });
-
-  return (
-    <>
-      <div className="border-t border-dashed" />
-      <div className="flex items-center gap-3">
-        <div className={`mt-0.5 ${config.className}`}>
-          <Icon className="size-5" />
-        </div>
-        <div className="flex-1">
-          <h3 className="text-sm font-semibold">{step.label}</h3>
-          <p className="text-xs text-muted-foreground">{step.description}</p>
-        </div>
-        <DatePicker
-          value={startDate}
-          onChange={(v) => saveMutation.mutate(v)}
-          className="h-7"
-        />
-      </div>
     </>
   );
 }

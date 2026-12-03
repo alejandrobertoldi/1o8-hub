@@ -182,15 +182,6 @@ export default function OnboardingListPage() {
               </p>
             </div>
             </div>
-            {client.clientType && (
-              <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide shrink-0 ${
-                client.clientType === "AIA"
-                  ? "bg-brand/15 text-orange-800 border border-brand/30 dark:text-brand"
-                  : "bg-purple-50 text-purple-700 border border-purple-300 dark:bg-[var(--brand-nta)]/15 dark:text-[var(--brand-nta)] dark:border-[var(--brand-nta)]/30"
-              }`}>
-                {client.clientType}
-              </span>
-            )}
           </div>
           {/* Progress bar */}
           <div className="flex items-center gap-2">

@@ -775,17 +775,6 @@ export function ClientDetail({ clientIdCode }: { clientIdCode: string }) {
                   }
                 />
               )}
-              {client.clientType && (
-                <Badge
-                  className={
-                    client.clientType === "AIA"
-                      ? "bg-brand/15 text-brand border border-brand/30"
-                      : "bg-[var(--brand-nta)]/15 text-[var(--brand-nta)] border border-[var(--brand-nta)]/30"
-                  }
-                >
-                  {client.clientType}
-                </Badge>
-              )}
               <SowBadge status={sowStatus(rawData, today)} />
             </div>
             <div className="text-sm flex items-center gap-2">

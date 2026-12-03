@@ -49,14 +49,6 @@ export async function POST(
     return NextResponse.json({ success: true, status: "completed" });
   }
 
-  const sharedDriveId = process.env.GOOGLE_SHARED_DRIVE_ID?.trim();
-  if (!sharedDriveId) {
-    return NextResponse.json(
-      { error: "GOOGLE_SHARED_DRIVE_ID not configured" },
-      { status: 500 }
-    );
-  }
-
   // Look up client name + status: name drives folder naming, status drives placement
   const [client] = await db
     .select({ clientName: aac.clientName, clientStatus: aac.clientStatus })
@@ -64,7 +56,7 @@ export async function POST(
     .where(eq(aac.clientIdCode, clientIdCode))
     .limit(1);
   const clientName = client?.clientName ?? undefined;
-  const rootParent = resolveClientFolderParent(client?.clientStatus, sharedDriveId);
+  const rootParent = resolveClientFolderParent(client?.clientStatus);
 
   // Mark step as in_progress
   await db

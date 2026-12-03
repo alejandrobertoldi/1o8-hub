@@ -3,6 +3,7 @@ import {
   resolveClientFolderParent,
   PROSPECT_CLIENTS_FOLDER_ID,
   INACTIVE_CLIENTS_FOLDER_ID,
+  ACTIVE_CLIENTS_FOLDER_ID,
 } from "./client-folder-routing";
 
 const ROOT = "ROOT_DRIVE_ID";
@@ -32,7 +33,9 @@ describe("resolveClientFolderParent", () => {
   });
 
   it("exposes the exact production folder IDs", () => {
-    expect(PROSPECT_CLIENTS_FOLDER_ID).toBe("1e-DTv3VlgOvT8WA9rGoP_WV0ZtTzvkT7");
-    expect(INACTIVE_CLIENTS_FOLDER_ID).toBe("1NTvrc3buwtsL2_E9ACkX4dFY-0o1SelT");
+    expect(PROSPECT_CLIENTS_FOLDER_ID).toBe("1095llhOqHGa5FWdkAhDdB7EVjigVfwzz");
+    expect(INACTIVE_CLIENTS_FOLDER_ID).toBe("1oDlmVj3IN_JfqBwBd_w5TmgTGhXcNAwa");
+    expect(ACTIVE_CLIENTS_FOLDER_ID).toBe("1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw");
+    expect(resolveClientFolderParent("Active")).toBe(ACTIVE_CLIENTS_FOLDER_ID);
   });
 });

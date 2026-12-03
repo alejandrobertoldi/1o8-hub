@@ -40,7 +40,7 @@ export const ONBOARDING_STEPS: OnboardingStepDef[] = [
   {
     key: "assign_team",
     label: "Assign Team",
-    description: "Assign team roles for this client. Once assigned, remaining onboarding tasks are auto-assigned to the Account Manager (1o8), except FeedbackWhiz which goes to the Executive Strategist.",
+    description: "Assign team roles for this client. Once assigned, the remaining onboarding tasks in Asana are assigned to the Account Manager.",
     order: 2,
     parent: "assign_team",
   },
@@ -48,7 +48,7 @@ export const ONBOARDING_STEPS: OnboardingStepDef[] = [
   {
     key: "setup_asana",
     label: "Setup Asana Project",
-    description: "Create a project in Asana under 1o8 with onboarding, content, and PPC sections.",
+    description: "Duplicate the \"CNM - Client Name\" template project in Asana (so its rules, forms and fields come along), then link the new project here.",
     order: 3,
     parent: "setup_asana",
   },
@@ -93,7 +93,7 @@ export const ONBOARDING_STEPS: OnboardingStepDef[] = [
   {
     key: "drive_folders",
     label: "Create Drive Folders",
-    description: "Create the full folder tree in Google Drive for client assets, graphics, SEO, PPC, and documentation.",
+    description: "Create the client's folder in the 1o8 Team Drive (Current Clients → 2026 Clients → 01 - Active Clients) with the standard tree: Admin, Strategy & Reporting, Client Resources, Creative, Paid Media, Organic Social, Email, SEO, WebDev and Archive.",
     order: 6,
     parent: "drive_folders",
   },
@@ -298,3 +298,14 @@ export function getStepsForParent(parentKey: string): OnboardingStepDef[] {
 export function isMultiStepParent(parentKey: string): boolean {
   return (PARENT_GROUPS as readonly string[]).includes(parentKey);
 }
+
+/**
+ * 1o8's Asana template project. New client projects are duplicated from it by
+ * hand in Asana: the API can't copy its rules, so the hub no longer builds the
+ * project itself and only links the copy (step "setup_asana").
+ */
+export const ASANA_CLIENT_TEMPLATE = {
+  name: "CNM - Client Name",
+  url: "https://app.asana.com/1/1165458906651074/project/1213197125854874",
+  team: "1o8 Agency",
+} as const;

@@ -274,15 +274,6 @@ export default function ClientsPage() {
                           <h2 className="text-xl font-bold text-foreground truncate font-[family-name:var(--font-outfit)] tracking-tight group-hover/card:text-brand transition-colors title-overflow-fix">
                             {client.clientName}
                           </h2>
-                          {client.clientType && (
-                            <span className={`shrink-0 inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide ${
-                              client.clientType === "AIA"
-                                ? "bg-brand/15 text-brand border border-brand/30"
-                                : "bg-[var(--brand-nta)]/15 text-[var(--brand-nta)] border border-[var(--brand-nta)]/30"
-                            }`}>
-                              {client.clientType}
-                            </span>
-                          )}
                         </div>
                         <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
                           {client.clientIdCode}

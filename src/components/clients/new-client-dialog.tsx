@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +26,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, X } from "lucide-react";
+import { TEAM_ROLES } from "@/lib/constants";
+import { hasAdminPowers } from "@/lib/roles";
 
 export interface ClientEditData {
   clientIdCode: string;
@@ -54,6 +56,11 @@ async function errorMessage(res: Response, fallback: string): Promise<string> {
   return `${fallback} (${res.status} ${res.statusText || "server error"})`;
 }
 
+/** Roles asked for when a client is created; the Account Manager is required. */
+const REQUIRED_ROLE = "AccountManager_MF";
+const TEAM_ROLE_LIST = Object.entries(TEAM_ROLES).map(([key, label]) => ({ key, label }));
+type TeamMember = { id: string; name: string | null; email: string; role?: string };
+
 interface NewClientDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -69,11 +76,24 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
   const [clientIdCode, setClientIdCode] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientStatus, setClientStatus] = useState("Active");
-  const [clientType, setClientType] = useState<"AIA" | "NTA">("AIA");
+  const [team, setTeam] = useState<Record<string, string>>({});
   const [offboardingDate, setOffboardingDate] = useState("");
   const [kpis, setKpis] = useState<ClientKpi[]>([]);
   const [shopifyStore, setShopifyStore] = useState("");
   const [error, setError] = useState("");
+  // Same people the onboarding "Assign Team" step offers: admins and editors.
+  const { data: members = [] } = useQuery<TeamMember[]>({
+    queryKey: ["team-members"],
+    queryFn: async () => {
+      const res = await fetch("/api/team");
+      return res.ok ? res.json() : [];
+    },
+    enabled: open && !isEditMode,
+    staleTime: 60_000,
+  });
+  const staff = members
+    .filter((m) => hasAdminPowers(m.role) || m.role === "editor")
+    .sort((a, b) => (a.name ?? a.email).localeCompare(b.name ?? b.email));
 
   // Populate form when editData changes
   useEffect(() => {
@@ -81,7 +101,6 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
       setClientIdCode(editData.clientIdCode);
       setClientName(editData.clientName || "");
       setClientStatus(editData.clientStatus || "Active");
-      setClientType(editData.clientType ?? "AIA");
       setOffboardingDate(editData.offboardingDate || "");
       setError("");
     }
@@ -96,7 +115,6 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
           body: JSON.stringify({
             clientName,
             clientStatus,
-            clientType,
             ...(clientStatus === "Inactive" ? { offboardingDate } : {}),
           }),
         });
@@ -112,7 +130,6 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
           clientIdCode,
           clientName,
           clientStatus,
-          clientType,
           ...(clientStatus === "Inactive" ? { offboardingDate } : {}),
         }),
       });
@@ -125,6 +142,8 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
       const fields: [string, string][] = [];
       if (kpis.length) fields.push([MAIN_KPIS_FIELD, serializeClientKpis(kpis)], [MAIN_KPI_SHEET_FIELD, kpisSheetText(kpis)]);
       if (shopifyStore.trim()) fields.push(["ShopifyStore", shopifyStore.trim()]);
+      // The team goes on the client like the onboarding "Assign Team" step does.
+      for (const { key } of TEAM_ROLE_LIST) if (team[key]?.trim()) fields.push([key, team[key].trim()]);
       for (const [field, value] of fields) {
         await fetch(`/api/clients/${encodeURIComponent(created.clientIdCode ?? clientIdCode)}`, {
           method: "PUT",
@@ -154,7 +173,7 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
     setClientIdCode("");
     setClientName("");
     setClientStatus("Active");
-    setClientType("AIA");
+    setTeam({});
     setKpis([]);
     setShopifyStore("");
     setOffboardingDate("");
@@ -177,12 +196,16 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
       setError("An offboarding date is required to mark a client Inactive.");
       return;
     }
+    if (!isEditMode && !team[REQUIRED_ROLE]) {
+      setError(`Pick the ${TEAM_ROLES[REQUIRED_ROLE]}.`);
+      return;
+    }
     mutation.mutate();
   }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{isEditMode ? "Edit Client" : "New Client"}</DialogTitle>
         </DialogHeader>
@@ -193,7 +216,7 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
             </Label>
             <Input
               id="clientIdCode"
-              placeholder="e.g. BRA_SC_US"
+              placeholder="e.g. AIM"
               value={clientIdCode}
               onChange={(e) => setClientIdCode(e.target.value)}
               disabled={mutation.isPending || isEditMode}
@@ -231,22 +254,6 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
                   <SelectItem value="Inactive">
                     <span className="text-red-500 font-medium">Inactive</span>
                   </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Template</Label>
-              <Select
-                value={clientType}
-                onValueChange={(v) => setClientType(v as "AIA" | "NTA")}
-                disabled={mutation.isPending}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="AIA">AIA</SelectItem>
-                  <SelectItem value="NTA">NTA</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -291,6 +298,39 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
             <div className="space-y-2">
               <Label htmlFor="shopifyStore">Shopify store</Label>
               <Input id="shopifyStore" value={shopifyStore} onChange={(e) => setShopifyStore(e.target.value)} placeholder="brand.myshopify.com" />
+            </div>
+          )}
+          {!isEditMode && (
+            <div className="space-y-2">
+              <Label>Team</Label>
+              <p className="text-xs text-muted-foreground">
+                Who runs the account. The Account Manager is required; leave a role empty if the client doesn&apos;t have that service.
+              </p>
+              <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
+                {TEAM_ROLE_LIST.map(({ key, label }) => (
+                  <div key={key} className="space-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      {label}
+                      {key === REQUIRED_ROLE && <span className="text-destructive"> *</span>}
+                    </span>
+                    <Select
+                      value={team[key] || "__none__"}
+                      onValueChange={(v) => setTeam((t) => ({ ...t, [key]: v === "__none__" ? "" : v }))}
+                      disabled={mutation.isPending}
+                    >
+                      <SelectTrigger className="h-8 w-full text-xs">
+                        <SelectValue placeholder="None" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__"><span className="text-muted-foreground">None</span></SelectItem>
+                        {staff.map((m) => (
+                          <SelectItem key={m.id} value={m.name ?? m.email}>{m.name ?? m.email}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           {error && (

@@ -35,8 +35,8 @@ interface CreatedFolder {
  * Create the full Drive folder tree for a client.
  * Idempotent: skips folders that already exist in drive_folders table.
  *
- * Root folder: "{clientIdCode}_{clientName}"
- * Child folders: "{clientIdCode}_{FolderName}"
+ * Root folder: "{clientIdCode} - {clientName}"
+ * Child folders: "{clientIdCode} - {FolderName}"
  *
  * @param clientIdCode - The client identifier
  * @param rootParentFolderId - The Drive folder the client root folder is created under
@@ -52,9 +52,9 @@ export async function createClientDriveFolders(
   const created: CreatedFolder[] = [];
   let skipped = 0;
 
-  // Root folder name: "ELK_SC_US_Elk Wellness"
+  // Root folder name: "KSS - K9 Sport Sack"
   const rootName = clientName
-    ? `${clientIdCode}_${clientName}`
+    ? `${clientIdCode} - ${clientName}`
     : clientIdCode;
 
   // Step 1: Ensure root folder exists
@@ -185,7 +185,7 @@ interface CreateChildrenOpts {
 async function createChildren(opts: CreateChildrenOpts): Promise<void> {
   for (const node of opts.nodes) {
     const path = `${opts.pathPrefix}/${node.name}`;
-    const driveName = `${opts.clientIdCode}_${node.name}`;
+    const driveName = `${opts.clientIdCode} - ${node.name}`;
 
     const result = await ensureFolder({
       clientIdCode: opts.clientIdCode,

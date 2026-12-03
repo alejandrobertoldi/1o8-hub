@@ -18,7 +18,6 @@ import { queueAacSheetPush } from "@/lib/aac-sync/hooks";
 
 // Shared drive root — client folders live here when active; passed to the
 // status→folder resolver as the default/Active destination.
-const ACTIVE_CLIENTS_FOLDER_ID = process.env.GOOGLE_SHARED_DRIVE_ID!;
 
 // ── AAC field sync ──────────────────────────────────────────────────────────
 // A handful of `aac` fields live in BOTH a typed column AND the `raw_data` JSONB
@@ -329,7 +328,7 @@ export async function PUT(
   // silently dropped. See src/lib/sales-cache.awaited.test.ts.
   // Prospect → Prospect folder, Inactive → Inactive folder, Active/other → root.
   if (field === "ClientStatus") {
-    const target = resolveClientFolderParent(value, ACTIVE_CLIENTS_FOLDER_ID);
+    const target = resolveClientFolderParent(value);
     after(async () => {
       await moveClientFolder(clientIdCode, target, value);
     });
@@ -636,7 +635,7 @@ export async function PATCH(
   // src/lib/sales-cache.awaited.test.ts.
   // Prospect → Prospect folder, Inactive → Inactive folder, Active/other → root.
   if (clientStatus !== undefined && clientStatus !== client.clientStatus) {
-    const target = resolveClientFolderParent(clientStatus, ACTIVE_CLIENTS_FOLDER_ID);
+    const target = resolveClientFolderParent(clientStatus);
     after(async () => {
       await moveClientFolder(clientIdCode, target, clientStatus);
     });
