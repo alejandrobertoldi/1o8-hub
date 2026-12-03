@@ -91,8 +91,12 @@ function createJWT(
  *
  * @param scopes - Array of OAuth2 scope URLs
  */
-export async function getAccessToken(scopes: string[]): Promise<string> {
-  const cacheKey = scopes.toSorted().join(" ");
+export async function getAccessToken(
+  scopes: string[],
+  /** Another service account than GCP_CLIENT_EMAIL / GCP_PRIVATE_KEY (e.g. the 1o8 hub's own). */
+  account?: { email: string; privateKey: string },
+): Promise<string> {
+  const cacheKey = `${account?.email ?? "gcp"} ${scopes.toSorted().join(" ")}`;
   const now = Date.now();
 
   // Return cached token if still valid
@@ -102,8 +106,8 @@ export async function getAccessToken(scopes: string[]): Promise<string> {
   }
 
   // Read env at call time — never at module init
-  const email = process.env.GCP_CLIENT_EMAIL?.trim();
-  const rawKey = process.env.GCP_PRIVATE_KEY?.trim();
+  const email = account?.email ?? process.env.GCP_CLIENT_EMAIL?.trim();
+  const rawKey = account?.privateKey ?? process.env.GCP_PRIVATE_KEY?.trim();
 
   if (!email || !rawKey) {
     throw new Error(

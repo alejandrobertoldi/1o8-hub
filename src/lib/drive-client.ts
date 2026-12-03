@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 import { getAccessToken } from "@/lib/gcp-auth";
+import { googleServiceAccount } from "@/lib/google-service-account";
 
 // ── Constants ────────────────────────────────────────────────
 
@@ -40,8 +41,14 @@ export interface DriveFileList {
 
 // ── Helpers ──────────────────────────────────────────────────
 
+/**
+ * Drive runs as the 1o8 hub's service account (GOOGLE_SERVICE_ACCOUNT_JSON,
+ * id-o8-hub-sheets@…, a member of the 1o8 Team Drive), falling back to the
+ * GCP_* account when that isn't configured.
+ */
 function driveToken(): Promise<string> {
-  return getAccessToken([DRIVE_SCOPE]);
+  const sa = googleServiceAccount();
+  return getAccessToken([DRIVE_SCOPE], sa ? { email: sa.client_email, privateKey: sa.private_key } : undefined);
 }
 
 /** Read GOOGLE_SHARED_DRIVE_ID at call time — never at module init */
