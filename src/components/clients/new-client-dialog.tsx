@@ -25,7 +25,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderTree, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { FolderPreview } from "@/lib/onboarding/sheet-folder-tree";
 import { TEAM_ROLES } from "@/lib/constants";
 import { AAC_SERVICES } from "@/lib/clients/sow";
 import type { ClientPrefill } from "@/lib/new-business/client-setup";
@@ -129,6 +132,21 @@ export function NewClientDialog({ open, onOpenChange, editData, prefill, onCreat
   // AAC sheet columns (raw_data keys), saved after the client is created.
   const [aacFields, setAacFields] = useState<Record<string, string>>(prefill?.fields ?? {});
   const [services, setServices] = useState<string[]>(prefill?.services ?? []);
+  // Drive folders: off unless asked for; the Level 1 folders to create (null = as the sheet says).
+  const [createFolders, setCreateFolders] = useState(false);
+  const [showFolders, setShowFolders] = useState(false);
+  const [folderPick, setFolderPick] = useState<string[] | null>(null);
+  const { data: folderData, isLoading: foldersLoading } = useQuery<{ source: "sheet" | "default"; folders: FolderPreview[] }>({
+    queryKey: ["drive-structure"],
+    queryFn: async () => {
+      const res = await fetch("/api/onboarding/drive-structure");
+      if (!res.ok) throw new Error("Could not read the folder structure");
+      return res.json();
+    },
+    enabled: open && !isEditMode && createFolders,
+    staleTime: 300_000,
+  });
+  const pickedFolders = folderPick ?? (folderData?.folders ?? []).filter((f) => f.include).map((f) => f.name);
   const field = (k: string) => aacFields[k] ?? "";
   const setField = (k: string) => (v: string) => setAacFields((f) => ({ ...f, [k]: v }));
   const [offboardingDate, setOffboardingDate] = useState("");
@@ -209,6 +227,17 @@ export function NewClientDialog({ open, onOpenChange, editData, prefill, onCreat
         });
       }
       await onCreated?.(created.clientIdCode ?? clientIdCode);
+      // Drive folders last, and never blocking: the client exists either way, and the
+      // onboarding step can create them later.
+      if (createFolders && pickedFolders.length) {
+        const res = await fetch(`/api/clients/${encodeURIComponent(created.clientIdCode ?? clientIdCode)}/onboarding/drive_folders`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ onlyTopLevel: pickedFolders }),
+        });
+        if (res.ok) toast.success("Drive folders created");
+        else toast.error(`Client created, but the Drive folders failed: ${await errorMessage(res, "Drive folders")}. Retry from onboarding.`);
+      }
       return created;
     },
     onSuccess: (data) => {
@@ -234,6 +263,9 @@ export function NewClientDialog({ open, onOpenChange, editData, prefill, onCreat
     setTeam({});
     setAacFields({});
     setServices([]);
+    setCreateFolders(false);
+    setShowFolders(false);
+    setFolderPick(null);
     setKpis([]);
     setShopifyStore("");
     setOffboardingDate("");
@@ -442,6 +474,62 @@ export function NewClientDialog({ open, onOpenChange, editData, prefill, onCreat
               <Label htmlFor="shopifyStore">Shopify store</Label>
               <Input id="shopifyStore" value={shopifyStore} onChange={(e) => setShopifyStore(e.target.value)} placeholder="brand.myshopify.com" />
             </div>
+          )}
+          {!isEditMode && (
+            <Section title="Drive folders">
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox checked={createFolders} onCheckedChange={(v) => setCreateFolders(v === true)} disabled={mutation.isPending} className="mt-0.5" />
+                <span>
+                  Create the client&apos;s Drive folders now
+                  <span className="block text-xs text-muted-foreground">
+                    In the 1o8 Team Drive ({clientStatus === "Prospect" ? "Current Clients → New Business" : clientStatus === "Inactive" ? "2026 Clients → 02 - Inactive Clients" : "2026 Clients → 01 - Active Clients"}), as &ldquo;{clientIdCode.trim() || "CODE"} - {clientName.trim() || "Client Name"}&rdquo;. Leave it off to create them later from onboarding.
+                  </span>
+                </span>
+              </label>
+              {createFolders && (
+                <div className="rounded-lg border p-2">
+                  <button type="button" className="flex w-full items-center gap-1.5 text-left text-xs font-medium" onClick={() => setShowFolders((v) => !v)}>
+                    {showFolders ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                    <FolderTree className="size-3.5 text-muted-foreground" />
+                    {foldersLoading
+                      ? "Reading the folder structure…"
+                      : `${pickedFolders.length} of ${folderData?.folders.length ?? 0} main folders will be created`}
+                    <span className="ml-auto text-[10px] font-normal text-muted-foreground">
+                      {folderData?.source === "sheet" ? "From the AAC sheet's Drive Structure tab" : folderData ? "Built-in structure (the sheet couldn't be read)" : ""}
+                    </span>
+                  </button>
+                  {showFolders && folderData && (
+                    <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto pr-1">
+                      {folderData.folders.map((f) => {
+                        const on = pickedFolders.includes(f.name);
+                        return (
+                          <li key={f.name}>
+                            <label className="flex items-center gap-2 text-xs">
+                              <Checkbox
+                                checked={on}
+                                onCheckedChange={(v) => setFolderPick(v === true ? [...pickedFolders, f.name] : pickedFolders.filter((x) => x !== f.name))}
+                              />
+                              <span className={cn("font-medium", !on && "text-muted-foreground line-through")}>{f.name}</span>
+                              {!f.include && <span className="text-[10px] text-muted-foreground">(Include = No in the sheet)</span>}
+                            </label>
+                            {on && f.children.length > 0 && (
+                              <ul className="ml-6 mt-0.5 space-y-0.5">
+                                {f.children.map((c) => (
+                                  <li key={c.path} className={cn("text-[11px]", c.include ? "text-muted-foreground" : "text-muted-foreground/50 line-through")}>
+                                    {c.path}
+                                    {!c.include && " (not created)"}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </Section>
           )}
           {!isEditMode && (
             <div className="space-y-2">

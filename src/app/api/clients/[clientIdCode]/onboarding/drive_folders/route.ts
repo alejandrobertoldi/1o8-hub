@@ -72,7 +72,10 @@ export async function POST(
     });
 
   try {
-    const result = await createClientDriveFolders(clientIdCode, rootParent, clientName);
+    const onlyTopLevel = Array.isArray(body.onlyTopLevel)
+      ? (body.onlyTopLevel as unknown[]).filter((x): x is string => typeof x === "string")
+      : undefined;
+    const result = await createClientDriveFolders(clientIdCode, rootParent, clientName, onlyTopLevel);
 
     // Resolve root client folder URL for the completed-step link
     const [rootFolder] = await db

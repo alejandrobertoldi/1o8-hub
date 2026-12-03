@@ -42,3 +42,22 @@ export function folderTreeFromRows(rows: string[][]): FolderNode[] {
   }
   return tree;
 }
+
+/** One Level 1 folder as the New Client form previews it: its subfolders and whether the tab includes each. */
+export type FolderPreview = { name: string; include: boolean; children: { path: string; include: boolean }[] };
+
+/** Every Level 1 folder in the tab, with each row under it marked Include yes / no. */
+export function folderPreviewFromRows(rows: string[][]): FolderPreview[] {
+  const out: FolderPreview[] = [];
+  for (const r of rows) {
+    const [l1, l2, l3, include] = [0, 1, 2, 3].map((i) => String(r[i] ?? "").trim());
+    if (!l1 || l1 === ROOT_MARKER) continue;
+    const yes = include.toLowerCase() === "yes";
+    let g = out.find((x) => x.name === l1);
+    if (!g) out.push((g = { name: l1, include: false, children: [] }));
+    g.include ||= yes;
+    const path = [l2, l3].filter(Boolean).join(" / ");
+    if (path) g.children.push({ path, include: yes });
+  }
+  return out;
+}

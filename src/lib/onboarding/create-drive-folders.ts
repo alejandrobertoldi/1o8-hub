@@ -51,7 +51,9 @@ interface CreatedFolder {
 export async function createClientDriveFolders(
   clientIdCode: string,
   rootParentFolderId: string,
-  clientName?: string
+  clientName?: string,
+  /** Only these Level 1 folders (by name); all of them when not given. */
+  onlyTopLevel?: string[]
 ): Promise<{ created: CreatedFolder[]; skipped: number }> {
   const created: CreatedFolder[] = [];
   let skipped = 0;
@@ -84,7 +86,8 @@ export async function createClientDriveFolders(
 
   // Step 2: Recursively create children (prefixed with clientIdCode).
   // Tree comes from DB if admin has customised it, otherwise from the static default.
-  const tree = await loadFolderTree();
+  const fullTree = await loadFolderTree();
+  const tree = onlyTopLevel ? fullTree.filter((n) => onlyTopLevel.includes(n.name)) : fullTree;
   const skippedRef = { count: skipped };
   await createChildren({
     clientIdCode,
