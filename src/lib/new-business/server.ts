@@ -110,6 +110,7 @@ export function toView(
     quoteNumbers: o.quoteNumbers,
     streakUrl: o.streakUrl,
     asanaUrl: o.asanaUrl,
+    clientIdCode: o.clientIdCode,
     notes: o.notes,
     lostCategory: o.lostCategory,
     lostReason: o.lostReason,

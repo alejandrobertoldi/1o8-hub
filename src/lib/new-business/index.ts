@@ -297,6 +297,7 @@ export const opportunitySchema = z.object({
     .default([]),
   streakUrl: optionalText(1000),
   asanaUrl: optionalText(500),
+  clientIdCode: optionalText(50),
   notes: optionalText(10000),
   lostCategory: optionalEnum(LOST_REASONS.map((r) => r.id)),
   lostReason: optionalText(1000),
@@ -342,6 +343,7 @@ export type OpportunityView = {
   quoteNumbers: string[];
   streakUrl: string | null;
   asanaUrl: string | null;
+  clientIdCode: string | null;
   notes: string | null;
   lostCategory: string | null;
   lostReason: string | null;

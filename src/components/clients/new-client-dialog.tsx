@@ -27,6 +27,9 @@ import {
 } from "@/components/ui/select";
 import { Loader2, X } from "lucide-react";
 import { TEAM_ROLES } from "@/lib/constants";
+import { AAC_SERVICES } from "@/lib/clients/sow";
+import type { ClientPrefill } from "@/lib/new-business/client-setup";
+import { cn } from "@/lib/utils";
 import { hasAdminPowers } from "@/lib/roles";
 
 export interface ClientEditData {
@@ -61,22 +64,73 @@ const REQUIRED_ROLE = "AccountManager_MF";
 const TEAM_ROLE_LIST = Object.entries(TEAM_ROLES).map(([key, label]) => ({ key, label }));
 type TeamMember = { id: string; name: string | null; email: string; role?: string };
 
+/** AAC sheet choices (the values the sheet uses today). */
+const TIERS = ["1", "2", "3"];
+const RETAINER_TYPES = ["Retainer", "Project", "Website", "Website Maintenance"];
+const SOW_TYPES = ["Retainer", "Project", "No Scope"];
+/** "2026-04-30" → "April 30, 2026", the sheet's way of writing the last day of term. */
+const sheetDate = (iso: string) =>
+  iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
+
+/** Section heading inside the New Client form. */
+function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <div>
+        <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{title}</p>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** A labelled choice from a short list, "None" first. */
+function Choice({ label, value, options, onChange, disabled }: { label: string; value: string; options: string[]; onChange: (v: string) => void; disabled?: boolean }) {
+  return (
+    <div className="space-y-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Select value={value || "__none__"} onValueChange={(v) => onChange(v === "__none__" ? "" : v)} disabled={disabled}>
+        <SelectTrigger className="h-8 w-full text-xs">
+          <SelectValue placeholder="None" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__none__"><span className="text-muted-foreground">None</span></SelectItem>
+          {options.map((o) => (
+            <SelectItem key={o} value={o}>{o}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 interface NewClientDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** When provided, dialog opens in edit mode */
   editData?: ClientEditData;
+  /** Starting values, e.g. from a won New Business deal (read when the dialog mounts). */
+  prefill?: ClientPrefill;
+  /** Called with the new code once the client and its fields are saved. */
+  onCreated?: (clientIdCode: string) => void | Promise<void>;
 }
 
-export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialogProps) {
+export function NewClientDialog({ open, onOpenChange, editData, prefill, onCreated }: NewClientDialogProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const isEditMode = !!editData;
 
   const [clientIdCode, setClientIdCode] = useState("");
-  const [clientName, setClientName] = useState("");
+  // A prefill (won deal) is read once: the caller mounts the dialog when it opens it.
+  const [clientName, setClientName] = useState(prefill?.clientName ?? "");
   const [clientStatus, setClientStatus] = useState("Active");
   const [team, setTeam] = useState<Record<string, string>>({});
+  // AAC sheet columns (raw_data keys), saved after the client is created.
+  const [aacFields, setAacFields] = useState<Record<string, string>>(prefill?.fields ?? {});
+  const [services, setServices] = useState<string[]>(prefill?.services ?? []);
+  const field = (k: string) => aacFields[k] ?? "";
+  const setField = (k: string) => (v: string) => setAacFields((f) => ({ ...f, [k]: v }));
   const [offboardingDate, setOffboardingDate] = useState("");
   const [kpis, setKpis] = useState<ClientKpi[]>([]);
   const [shopifyStore, setShopifyStore] = useState("");
@@ -139,7 +193,10 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
       const created = await res.json();
       // Main KPIs and the Shopify store go through the regular field save, so
       // the AAC sheet gets the KPI list like any other edit.
-      const fields: [string, string][] = [];
+      const fields: [string, string][] = Object.entries(aacFields)
+        .map(([k, v]) => [k, v.trim()] as [string, string])
+        .filter(([, v]) => v);
+      for (const sv of services) fields.push([`Service: ${sv}`, sv]);
       if (kpis.length) fields.push([MAIN_KPIS_FIELD, serializeClientKpis(kpis)], [MAIN_KPI_SHEET_FIELD, kpisSheetText(kpis)]);
       if (shopifyStore.trim()) fields.push(["ShopifyStore", shopifyStore.trim()]);
       // The team goes on the client like the onboarding "Assign Team" step does.
@@ -151,6 +208,7 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
           body: JSON.stringify({ field, value }),
         });
       }
+      await onCreated?.(created.clientIdCode ?? clientIdCode);
       return created;
     },
     onSuccess: (data) => {
@@ -174,6 +232,8 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
     setClientName("");
     setClientStatus("Active");
     setTeam({});
+    setAacFields({});
+    setServices([]);
     setKpis([]);
     setShopifyStore("");
     setOffboardingDate("");
@@ -274,6 +334,89 @@ export function NewClientDialog({ open, onOpenChange, editData }: NewClientDialo
                 }`}
               />
             </div>
+          )}
+          {!isEditMode && (
+            <>
+              <Section title="Client">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">Brand name</span>
+                    <Input className="h-8 text-xs" value={field("BrandName")} onChange={(e) => setField("BrandName")(e.target.value)} placeholder="If different from the client name" />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">Website</span>
+                    <Input className="h-8 text-xs" value={field("BrandURL")} onChange={(e) => setField("BrandURL")(e.target.value)} placeholder="brand.com" />
+                  </div>
+                  <Choice label="Tier" value={field("Tier")} options={TIERS} onChange={setField("Tier")} disabled={mutation.isPending} />
+                </div>
+              </Section>
+              <Section title="Contract" hint="As on the signed quote or SOW.">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Choice label="Type of project" value={field("RetainerType")} options={RETAINER_TYPES} onChange={setField("RetainerType")} disabled={mutation.isPending} />
+                  <Choice label="SOW" value={field("SOW")} options={SOW_TYPES} onChange={setField("SOW")} disabled={mutation.isPending} />
+                  <div className="space-y-1 sm:col-span-2">
+                    <span className="text-xs text-muted-foreground">SOW / quote link</span>
+                    <Input className="h-8 text-xs" value={field("SOWURL")} onChange={(e) => setField("SOWURL")(e.target.value)} placeholder="https://go.quotientapp.com/q/…" />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <span className="text-xs text-muted-foreground">Term</span>
+                    <Input className="h-8 text-xs" value={field("Term")} onChange={(e) => setField("Term")(e.target.value)} placeholder="Signed Jan 6, 2026. 12-month retainer" />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">Last day of term</span>
+                    <DatePicker
+                      value={(() => { const d = field("Last Day of Term"); const t = Date.parse(d); return d && !Number.isNaN(t) ? new Date(t).toISOString().slice(0, 10) : ""; })()}
+                      onChange={(iso) => setField("Last Day of Term")(sheetDate(iso))}
+                      placeholder="Select a date"
+                      className="h-8 w-full text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <span className="text-xs text-muted-foreground">Est. hours / month</span>
+                      <Input className="h-8 text-xs" inputMode="decimal" value={field("Estimated Hours TOTAL")} onChange={(e) => setField("Estimated Hours TOTAL")(e.target.value)} />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-xs text-muted-foreground">Est. $ / hour</span>
+                      <Input className="h-8 text-xs" inputMode="decimal" value={field("Estimated $ BY HOUR")} onChange={(e) => setField("Estimated $ BY HOUR")(e.target.value)} />
+                    </div>
+                  </div>
+                </div>
+              </Section>
+              <Section title="Services" hint="What the client pays for.">
+                <div className="flex flex-wrap gap-1.5">
+                  {AAC_SERVICES.map((sv) => {
+                    const on = services.includes(sv);
+                    return (
+                      <button
+                        key={sv}
+                        type="button"
+                        onClick={() => setServices((list) => (on ? list.filter((x) => x !== sv) : [...list, sv]))}
+                        className={cn("rounded-full border px-2.5 py-0.5 text-xs", on ? "border-brand bg-brand/15 text-brand" : "text-muted-foreground hover:border-brand")}
+                      >
+                        {sv}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Section>
+              <Section title="Contacts">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">Main contact</span>
+                    <Input className="h-8 text-xs" value={field("ClientContactName1")} onChange={(e) => setField("ClientContactName1")(e.target.value)} placeholder="Name" />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">Main contact email</span>
+                    <Input className="h-8 text-xs" type="email" value={field("ClientContactEmail1")} onChange={(e) => setField("ClientContactEmail1")(e.target.value)} placeholder="name@brand.com" />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <span className="text-xs text-muted-foreground">Billing email</span>
+                    <Input className="h-8 text-xs" type="email" value={field("Billingemail1")} onChange={(e) => setField("Billingemail1")(e.target.value)} placeholder="ap@brand.com" />
+                  </div>
+                </div>
+              </Section>
+            </>
           )}
           {!isEditMode && (
             <div className="space-y-2">

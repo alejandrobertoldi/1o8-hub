@@ -5063,6 +5063,8 @@ export const newBusinessOpportunities = pgTable(
     quoteNumbers: text("quote_numbers").array().notNull().default([]),
     streakUrl: text("streak_url"),
     asanaUrl: text("asana_url"),
+    // The client this deal became (aac.client_id_code), set from the won deal's "Set up client".
+    clientIdCode: varchar("client_id_code", { length: 50 }),
     notes: text("notes"),
     // price | timing | chose_other | no_budget | not_fit | went_quiet | we_declined
     lostCategory: varchar("lost_category", { length: 20 }),

@@ -262,7 +262,7 @@ export type MatchableDeal = {
   quoteNumbers: string[];
 };
 
-const FREE_MAIL = new Set([
+export const FREE_MAIL = new Set([
   "gmail.com",
   "yahoo.com",
   "hotmail.com",
@@ -286,7 +286,7 @@ export const domainOf = (s: string | null | undefined): string | null => {
     .trim();
   return d && d.includes(".") ? d : null;
 };
-const companyKey = (s: string | null | undefined) =>
+export const companyKey = (s: string | null | undefined) =>
   (s ?? "")
     .toLowerCase()
     .replace(/\(.*?\)/g, "")

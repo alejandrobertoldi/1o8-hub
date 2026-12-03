@@ -32,6 +32,7 @@ import {
 import { suggestedStage } from "@/lib/new-business/quotient";
 import { cn } from "@/lib/utils";
 import { hrefOf, money } from "./format";
+import { ClientSetupPanel } from "./client-setup-panel";
 
 export type Owner = { id: string; name: string };
 
@@ -271,6 +272,8 @@ export function DealDialog({
               : "It gets a project number for Hours as soon as it is saved."}
           </DialogDescription>
         </DialogHeader>
+
+        {existing && existing.stage === "won" && <ClientSetupPanel deal={existing} />}
 
         {existing && existing.quotes.length > 0 && (
           <div className="rounded-lg border bg-muted/30 p-3">
