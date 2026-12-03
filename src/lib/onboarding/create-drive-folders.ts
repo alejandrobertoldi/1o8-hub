@@ -10,12 +10,16 @@ import { driveFolders, folderTreeConfig } from "@/lib/db/schema";
 import { driveClient } from "@/lib/drive-client";
 import { eq, and } from "drizzle-orm";
 import { CLIENT_FOLDER_TREE, type FolderNode } from "./folder-tree";
+import { folderTreeFromSheet } from "./sheet-folder-tree.server";
 
 /**
- * Load the folder tree from DB if configured, otherwise fall back to the
- * static default in folder-tree.ts (used as a seed for first-time setup).
+ * The folder tree: the AAC sheet's "Drive Structure (Proposed)" tab first (the
+ * team edits it there), then a tree saved in Admin → Drive folder config, then
+ * the static default in folder-tree.ts.
  */
 async function loadFolderTree(): Promise<FolderNode[]> {
+  const fromSheet = await folderTreeFromSheet();
+  if (fromSheet) return fromSheet;
   const [row] = await db
     .select({ tree: folderTreeConfig.tree })
     .from(folderTreeConfig)

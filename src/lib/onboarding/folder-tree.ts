@@ -1,7 +1,8 @@
 // ═══════════════════════════════════════════════════════════════
 // Client onboarding — Drive folder tree definition
 // Each new client gets this folder structure in the 1o8 Team Drive. It
-// mirrors the layout the team set up by hand for KSS and BRN (Oct 2026):
+// is the fallback for the AAC sheet's "Drive Structure (Proposed)" tab,
+// which the hub reads first (sheet-folder-tree.server.ts). Same layout:
 // "{CIC} - 01 📋 Admin" … "{CIC} - 99 🗄️ Archive", every folder prefixed
 // with the client code.
 // ═══════════════════════════════════════════════════════════════
@@ -42,7 +43,7 @@ export const CLIENT_FOLDER_TREE: FolderNode[] = [
     children: [
       { name: "01 - Brand Guidelines", type: "guidelines", children: leaves("guidelines", ["Brand Book", "Logo Files", "Typography"]) },
       { name: "02 - Fonts", type: "fonts", children: leaves("fonts", ["Primary Fonts", "Secondary Fonts"]) },
-      { name: "03 - Images", type: "resource_images", children: leaves("resource_images", ["Lifestyle Images", "Other", "Team & People"]) },
+      { name: "03 - Images", type: "resource_images", children: leaves("resource_images", ["Product Images", "Lifestyle Images", "Team / People", "Other"]) },
       { name: "04 - Videos", type: "resource_videos", children: leaves("resource_videos", ["Brand Videos", "Product Videos", "Raw Footage"]) },
       { name: "05 - Certifications", type: "certificates", children: leaves("certificates", ["Awards", "Industry Certifications", "Legal Documents"]) },
     ],
@@ -52,7 +53,7 @@ export const CLIENT_FOLDER_TREE: FolderNode[] = [
     type: "creative",
     children: [
       { name: "01 - Briefings", type: "creative_briefings", children: leaves("creative_briefings", ["Approved", "Incoming"]) },
-      { name: "02 - Projects", type: "creative_projects" },
+      { name: "02 - Projects", type: "creative_projects", children: leaves("creative_projects", ["2026"]) },
       { name: "03 - Creatives by Type", type: "creative_by_type", children: leaves("creative_by_type", ["Ads", "Branding", "Email", "Website"]) },
       { name: "04 - Templates", type: "creative_templates", children: leaves("creative_templates", ["Ads", "Email", "Website"]) },
     ],
