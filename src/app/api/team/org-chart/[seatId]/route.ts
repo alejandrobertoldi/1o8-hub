@@ -22,16 +22,26 @@ const patchSchema = z
     title: z.string().trim().min(1).max(120).optional(),
     // null = make the seat Open
     userId: z.string().uuid().nullable().optional(),
+    // Move the seat (and the seats under it) to report to another seat.
+    parentId: z.string().uuid().optional(),
   })
-  .refine((v) => v.title !== undefined || v.userId !== undefined, "Nothing to update");
+  .refine((v) => v.title !== undefined || v.userId !== undefined || v.parentId !== undefined, "Nothing to update");
 
-/** PATCH — admins rename a seat or put a person in it (null → Open). */
+/** PATCH — admins rename a seat, put a person in it (null → Open) or move it under another seat. */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   const denied = await requireAdmin();
   if (denied) return denied;
   const { seatId } = await params;
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+  if (parsed.data.parentId) {
+    // A seat can't report to itself or to a seat under it.
+    const all = await db.select({ id: orgPositions.id, parentId: orgPositions.parentId }).from(orgPositions);
+    const parentOf = new Map(all.map((s) => [s.id, s.parentId]));
+    if (!parentOf.has(parsed.data.parentId)) return NextResponse.json({ error: "Parent seat not found" }, { status: 404 });
+    for (let p: string | null | undefined = parsed.data.parentId; p; p = parentOf.get(p))
+      if (p === seatId) return NextResponse.json({ error: "A seat can't report to itself or to a seat under it" }, { status: 400 });
+  }
   const res = await db
     .update(orgPositions)
     .set({ ...parsed.data, updatedAt: new Date() })
