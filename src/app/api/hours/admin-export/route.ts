@@ -10,6 +10,7 @@ import {
   toAdminHoursExportEntry,
 } from "@/lib/hours/export";
 import { driveClient, sharedDriveId } from "@/lib/drive-client";
+import { teamWhoLogsTime } from "@/lib/hours/team-loggers";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -61,6 +62,12 @@ async function authorizeAndParse(req: NextRequest): Promise<Filters | NextRespon
   };
 }
 
+/** The people listed with 0 h when they logged nothing: only with no client or department filter. */
+async function teamFor(f: Filters) {
+  if (f.clientIdCodes.length || f.categories.length) return [];
+  return teamWhoLogsTime(f.userIds);
+}
+
 async function loadEntries(f: Filters) {
   const rows = await adminExportEntries(f);
   return rows.map(toAdminHoursExportEntry);
@@ -79,8 +86,8 @@ export async function GET(req: NextRequest) {
   const parsed = await authorizeAndParse(req);
   if (parsed instanceof NextResponse) return parsed;
 
-  const entries = await loadEntries(parsed);
-  const buffer = generateAdminHoursXlsx(entries);
+  const [entries, team] = await Promise.all([loadEntries(parsed), teamFor(parsed)]);
+  const buffer = generateAdminHoursXlsx(entries, team);
 
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
@@ -96,7 +103,16 @@ export async function POST(req: NextRequest) {
   const parsed = await authorizeAndParse(req);
   if (parsed instanceof NextResponse) return parsed;
 
-  const entries = await loadEntries(parsed);
+  if (!process.env.GOOGLE_SHARED_DRIVE_ID?.trim()) {
+    return NextResponse.json(
+      {
+        error:
+          "Saving to Google Sheets isn't set up yet: the hub needs access to the 1o8 Team Drive. Use Export (Excel) for now; it has the same data plus a By person sheet.",
+      },
+      { status: 503 },
+    );
+  }
+  const [entries, team] = await Promise.all([loadEntries(parsed), teamFor(parsed)]);
   if (entries.length === 0) {
     return NextResponse.json({ error: "No hours match the current filters" }, { status: 400 });
   }
@@ -113,7 +129,7 @@ export async function POST(req: NextRequest) {
 
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const sheetName = `${adminHoursExportFilename(parsed.from, parsed.to).replace(/\.xlsx$/, "")}_${stamp}`;
-  const driveFile = await driveClient.uploadAsSheet(sheetName, folderId, generateAdminHoursXlsx(entries));
+  const driveFile = await driveClient.uploadAsSheet(sheetName, folderId, generateAdminHoursXlsx(entries, team));
 
   return NextResponse.json({
     fileId: driveFile.id,

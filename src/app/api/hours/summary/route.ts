@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/auth-db";
 import { hasHoursReportsAccess } from "@/lib/roles";
+import { teamWhoLogsTime } from "@/lib/hours/team-loggers";
 import { isValidDateString } from "@/lib/hours/validation";
 import { summaryRows, categoriesInRange, departmentBreakdownRows } from "@/lib/hours/analytics-queries";
 import { hoursTeamScope } from "@/lib/hours/team-scope";
@@ -27,10 +28,12 @@ export async function GET(req: NextRequest) {
   // Admins see their own team; owners / super admins everyone.
   const scope = (await hoursTeamScope(session.user)) ?? undefined;
 
-  const [rows, catRows, breakdownRows] = await Promise.all([
+  const [rows, catRows, breakdownRows, team] = await Promise.all([
     summaryRows(from, to, categories, scope),
     categoriesInRange(from, to, scope),
     departmentBreakdownRows(from, to, categories, scope),
+    // Everyone expected to log time, so people with nothing logged show as 0 h.
+    teamWhoLogsTime(scope),
   ]);
 
   const byMemberMap = new Map<
@@ -70,6 +73,7 @@ export async function GET(req: NextRequest) {
     .sort((a, b) => b.totalHours - a.totalHours);
 
   return NextResponse.json({
+    team: team.map((t) => ({ userId: t.userId, name: t.name, email: t.email ?? "" })),
     byMember,
     byClient,
     categories: catRows.map((c) => c.category).filter((c): c is string => c !== null),

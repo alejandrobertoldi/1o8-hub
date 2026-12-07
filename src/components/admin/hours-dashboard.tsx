@@ -28,6 +28,7 @@ import {
   type InternalBreakdownRow,
 } from "@/lib/hours/dashboard-utils";
 import { DatePicker } from "@/components/ui/date-picker";
+import { cn } from "@/lib/utils";
 import { DailyHoursHeatmap } from "@/components/admin/daily-hours-heatmap";
 import { HoursAiReport } from "@/components/admin/hours-ai-report";
 import { RangeScopeDetail } from "@/components/admin/hours-entries-table";
@@ -154,7 +155,16 @@ export function HoursDashboard() {
     [data, memberFilter, clientFilter],
   );
   const kpis = useMemo(() => computeKpis(filtered), [filtered]);
-  const memberBars = useMemo(() => topMembers(filtered, filtered.byMember.length), [filtered]);
+  // Everyone on the team shows, at 0 h when they logged nothing (not when a client or department filter is on).
+  const memberBars = useMemo(() => {
+    const bars = topMembers(filtered, filtered.byMember.length);
+    if (clientFilter.length || categoryFilter.length) return bars;
+    const have = new Set(bars.map((b) => b.key));
+    const zeros = (data?.team ?? [])
+      .filter((t) => !have.has(t.userId) && (!memberFilter.length || memberFilter.includes(t.userId)))
+      .map((t) => ({ key: t.userId, label: t.name ?? t.email, hours: 0, timeOff: 0 }));
+    return [...bars, ...zeros];
+  }, [filtered, data, clientFilter, categoryFilter, memberFilter]);
   const clientBars = useMemo(() => topClients(filtered, filtered.byClient.length), [filtered]);
   const heat = useMemo(() => buildHeatmap(filtered), [filtered]);
   const maxHeat = useMemo(
@@ -270,7 +280,12 @@ export function HoursDashboard() {
           <>
             <MultiSelect
               label="Members"
-              items={data.byMember.map((m) => ({ id: m.userId, label: m.name ?? m.email }))}
+              items={[
+                ...data.byMember.map((m) => ({ id: m.userId, label: m.name ?? m.email })),
+                ...(data.team ?? [])
+                  .filter((t) => !data.byMember.some((m) => m.userId === t.userId))
+                  .map((t) => ({ id: t.userId, label: `${t.name ?? t.email} (0 h)` })),
+              ]}
               selected={memberFilter}
               onToggle={(id) => toggleIn(memberFilter, setMemberFilter, id)}
             />
@@ -360,8 +375,8 @@ export function HoursDashboard() {
 
           {/* Two bar charts: members (worked + time off in gray), clients (PTO is not a client) */}
           <div className="grid gap-4 lg:grid-cols-2">
+            <MemberHours bars={memberBars} showOff={kpis.timeOffHours > 0} />
             {[
-              { title: "Hours by member", note: kpis.timeOffHours > 0 ? "Gray = time off" : null, bars: memberBars, stacked: true },
               { title: "Hours by client", note: null, bars: clientBars, stacked: false },
             ].map((chart) => (
               <div key={chart.title} className={CARD}>
@@ -543,6 +558,50 @@ export function HoursDashboard() {
                 ))}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+
+/**
+ * Hours by member as a list: every person with their hours written out (no
+ * hovering), worked plus time off, and 0 h in red for people who logged nothing.
+ */
+function MemberHours({ bars, showOff }: { bars: { key: string; label: string; hours: number; timeOff?: number }[]; showOff: boolean }) {
+  const max = Math.max(1, ...bars.map((b) => b.hours + (b.timeOff ?? 0)));
+  return (
+    <div className={CARD}>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <div className="text-sm font-medium">Hours by member</div>
+        <div className="text-[11px] text-muted-foreground">
+          {bars.length} people{showOff ? " · gray = time off" : ""}
+        </div>
+      </div>
+      {bars.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">No data</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {bars.map((b) => {
+            const off = b.timeOff ?? 0;
+            const none = b.hours + off === 0;
+            return (
+              <li key={b.key} className="grid grid-cols-[8.5rem_1fr_auto] items-center gap-2 text-xs">
+                <span className="truncate text-muted-foreground" title={b.label}>
+                  {b.label}
+                </span>
+                <span className="flex h-3 overflow-hidden rounded-full bg-muted/40">
+                  <span className="h-full bg-[var(--chart-1)]" style={{ width: `${(b.hours / max) * 100}%` }} />
+                  {off > 0 && <span className="h-full bg-muted-foreground/35" style={{ width: `${(off / max) * 100}%` }} />}
+                </span>
+                <span className={cn("w-28 text-right tabular-nums", none ? "font-semibold text-red-500" : "text-foreground")}>
+                  {fmtHM(b.hours)}
+                  {off > 0 && <span className="text-muted-foreground"> + {fmtHM(off)} off</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

@@ -10,6 +10,7 @@ import {
   ADMIN_HOURS_EXPORT_HEADERS,
   adminHoursExportFilename,
   buildAdminHoursExportRows,
+  buildPersonSummaryRows,
   generateAdminHoursXlsx,
   type AdminHoursExportEntry,
 } from "./export";
@@ -148,9 +149,18 @@ describe("admin (team-wide) export", () => {
 
   it("writes a parseable workbook with a 'Team hours' sheet", () => {
     const wb = XLSX.read(generateAdminHoursXlsx(ADMIN_ENTRIES), { type: "buffer" });
-    expect(wb.SheetNames).toEqual(["Team hours"]);
+    expect(wb.SheetNames).toEqual(["By person", "Team hours"]);
     const aoa = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets["Team hours"], { header: 1 });
     expect(aoa[1][0]).toBe("Ana");
     expect(aoa[aoa.length - 1][8]).toBe(3.5);
+  });
+
+  it("By person lists everyone on the team, with 0 for people who logged nothing", () => {
+    const rows = buildPersonSummaryRows(ADMIN_ENTRIES, [
+      { name: "Ana", email: "ana@1o8.agency" },
+      { name: "Zed Nolog", email: "zed@1o8.agency" },
+    ]);
+    expect(rows[0]).toEqual(["Member", "Email", "Worked hours", "Time off (PTO / holiday)", "Total hours"]);
+    expect(rows.at(-1)).toEqual(["Zed Nolog", "zed@1o8.agency", 0, 0, 0]);
   });
 });

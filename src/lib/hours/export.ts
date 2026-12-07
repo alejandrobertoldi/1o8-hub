@@ -178,8 +178,42 @@ export function buildAdminHoursExportRows(
   ];
 }
 
-export function generateAdminHoursXlsx(entries: AdminHoursExportEntry[]): Buffer {
+/**
+ * One row per person: worked hours, time off and total, biggest first. People
+ * on the team who logged nothing are listed with 0.
+ */
+export function buildPersonSummaryRows(
+  entries: AdminHoursExportEntry[],
+  team: { name: string | null; email: string | null }[] = [],
+): (string | number)[][] {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const people = new Map<string, { member: string; email: string; worked: number; off: number }>();
+  for (const t of team) {
+    const email = (t.email ?? "").toLowerCase();
+    if (email) people.set(email, { member: t.name ?? email, email, worked: 0, off: 0 });
+  }
+  for (const e of entries) {
+    const k = e.email.toLowerCase();
+    const p = people.get(k) ?? { member: e.member, email: e.email, worked: 0, off: 0 };
+    if (e.billingType === "PTO / Holiday") p.off += e.hours;
+    else p.worked += e.hours;
+    people.set(k, p);
+  }
+  const rows = [...people.values()].sort((a, b) => b.worked + b.off - (a.worked + a.off) || a.member.localeCompare(b.member));
+  return [
+    ["Member", "Email", "Worked hours", "Time off (PTO / holiday)", "Total hours"],
+    ...rows.map((p) => [p.member, p.email, r2(p.worked), r2(p.off), r2(p.worked + p.off)]),
+  ];
+}
+
+export function generateAdminHoursXlsx(
+  entries: AdminHoursExportEntry[],
+  team?: { name: string | null; email: string | null }[],
+): Buffer {
   const wb = XLSX.utils.book_new();
+  const summary = XLSX.utils.aoa_to_sheet(buildPersonSummaryRows(entries, team));
+  summary["!cols"] = [{ wch: 24 }, { wch: 32 }, { wch: 14 }, { wch: 24 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, summary, "By person");
   const ws = XLSX.utils.aoa_to_sheet(buildAdminHoursExportRows(entries));
   ws["!cols"] = [
     { wch: 20 },
