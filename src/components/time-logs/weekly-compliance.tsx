@@ -126,7 +126,16 @@ export function WeeklyCompliance() {
             </div>
           </header>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            {/* Fixed column widths so every team's table lines up with the others. */}
+            <table className="w-full min-w-[640px] table-fixed text-sm">
+              <colgroup>
+                <col />
+                <col className="w-24" />
+                <col className="w-20" />
+                <col className="w-24" />
+                <col className="w-32" />
+                <col className="w-36" />
+              </colgroup>
               <thead>
                 <tr className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
                   <th className="px-4 py-2 font-bold">Person</th>
@@ -140,7 +149,7 @@ export function WeeklyCompliance() {
               <tbody>
                 {g.rows.map((r) => (
                   <tr key={r.userId} className="border-t">
-                    <td className="px-4 py-2 font-medium">{r.name}</td>
+                    <td className="truncate px-4 py-2 font-medium">{r.name}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmt(r.logged)} h</td>
                     <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{r.pto ? `${fmt(r.pto)} h` : "–"}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmt(r.expected)} h</td>
