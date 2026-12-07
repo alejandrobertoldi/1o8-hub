@@ -32,6 +32,7 @@ import { VALID_COUNTRY_CODES } from "@/lib/constants";
 import { canSubmitTimeOff } from "@/lib/time-off/guards";
 import { RequestTimeOffDialog } from "./RequestTimeOffDialog";
 import type { HolidayRow } from "./HolidayOverlay";
+import type { BirthdayRow } from "./BirthdayOverlay";
 import type { ApprovedRow } from "@/lib/time-off/queries";
 
 interface CalendarViewProps {
@@ -108,6 +109,15 @@ export function CalendarView({ initialEvents }: CalendarViewProps) {
   const isAdmin = hasAdminPowers(session?.user?.role);
   const holidayYears =
     gridStartYear === gridEndYear ? [gridStartYear] : [gridStartYear, gridEndYear];
+  const { data: birthdays = [] } = useQuery({
+    queryKey: ["team-birthdays"],
+    queryFn: async () => {
+      const res = await fetch("/api/team/birthdays");
+      if (!res.ok) return [] as BirthdayRow[];
+      return res.json() as Promise<BirthdayRow[]>;
+    },
+    staleTime: 10 * 60_000,
+  });
   const { data: holidays = [] } = useQueries({
     queries: holidayYears.flatMap((y) =>
       visibleCodes.map((code) => ({
@@ -457,6 +467,7 @@ export function CalendarView({ initialEvents }: CalendarViewProps) {
             busyId={busyId}
             approvedTimeOff={approvedTimeOff}
             holidays={holidays}
+            birthdays={birthdays}
           />
 
           {/* Legend */}

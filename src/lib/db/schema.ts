@@ -4685,6 +4685,9 @@ export const teamDirectoryProfiles = pgTable("team_directory_profiles", {
   // reminder and the My Dashboard hours flag. Edited on the team card only
   // (the team-sheet sync never writes it).
   logsTime: boolean("logs_time").notNull().default(true),
+  // Birthday as "MM-DD" (no year), shown on the card and the team calendar.
+  // Separate from the private user_profiles.date_of_birth on purpose.
+  birthday: varchar("birthday", { length: 5 }),
   // "sheet" = last written by the team-sheet sync; "hub" = added/edited in the hub.
   source: varchar("source", { length: 20 }).notNull().default("hub"),
   sheetSyncedAt: timestamp("sheet_synced_at", { withTimezone: true }),

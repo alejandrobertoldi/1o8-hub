@@ -23,6 +23,7 @@ import {
 import { EventPopoverForm } from "./EventPopover";
 import { ApprovedTimeOffOverlay } from "./ApprovedTimeOffOverlay";
 import { HolidayOverlay, type HolidayRow } from "./HolidayOverlay";
+import { BirthdayOverlay, type BirthdayRow } from "./BirthdayOverlay";
 import type { ApprovedRow } from "@/lib/time-off/queries";
 
 /** ISO week label for the Monday that opens a Mon–Sun row. */
@@ -37,6 +38,7 @@ interface MonthGridProps {
   events: CalendarEvent[];
   approvedTimeOff: ApprovedRow[];
   holidays: HolidayRow[];
+  birthdays?: BirthdayRow[];
   activeFilters: Set<CalendarFilterKey>;
   activePopover:
     | { kind: "create"; dateKey: string }
@@ -79,6 +81,7 @@ export function MonthGrid({
   events,
   approvedTimeOff,
   holidays,
+  birthdays = [],
   activeFilters,
   activePopover,
   onPopoverChange,
@@ -412,6 +415,7 @@ export function MonthGrid({
                 {showPublicHolidays ? (
                   <HolidayOverlay rows={holidays} cellKey={cell.key} />
                 ) : null}
+                <BirthdayOverlay rows={birthdays} cellKey={cell.key} />
               </div>
             </div>
           );

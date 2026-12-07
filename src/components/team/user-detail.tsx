@@ -58,6 +58,7 @@ export type TeamUserPayload = {
   directory?: import("@/lib/db/schema").TeamDirectoryProfile | null;
   /** Admins may edit directory fields regardless of the owner-only card gate. */
   canEditDirectory?: boolean;
+  canEditBirthday?: boolean;
   /** True when the viewer gets only the tier-0 card (not owner, not self). */
   restricted?: boolean;
   profile?: {
@@ -381,7 +382,12 @@ export function UserDetail({ userId }: { userId: string }) {
 
       {/* 2b. 1o8 directory (team_directory_profiles) */}
       <Section title="Directory">
-        <DirectoryBlock userId={userId} directory={data.directory ?? null} canEdit={!!data.canEditDirectory} />
+        <DirectoryBlock
+          userId={userId}
+          directory={data.directory ?? null}
+          canEdit={!!data.canEditDirectory}
+          canEditBirthday={!!data.canEditBirthday}
+        />
       </Section>
 
       {/* 3. Employment */}

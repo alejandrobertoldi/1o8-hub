@@ -126,6 +126,8 @@ export async function GET(
     directory: null,
     // Directory (tier 0) edits are people data: owners / super admins.
     canEditDirectory: hasPeopleAccess(session.user.role),
+    // Birthdays: the person themself too.
+    canEditBirthday: session.user.id === userId || hasPeopleAccess(session.user.role),
     restricted: !fullCard,
   };
 
