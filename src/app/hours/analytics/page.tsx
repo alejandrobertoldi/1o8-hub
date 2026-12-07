@@ -3,9 +3,10 @@
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { BarChart3, Gauge, User } from "lucide-react";
+import { BarChart3, Gauge, User, UserCheck } from "lucide-react";
 import { PageMetaSlot } from "@/components/layout/page-header-slot";
 import { HoursDashboard } from "@/components/admin/hours-dashboard";
+import { WeeklyCompliance } from "@/components/time-logs/weekly-compliance";
 import { HoursInsightsTab } from "@/components/time-logs/hours-insights-tab";
 import { MyHoursAnalytics } from "@/components/time-logs/my-hours-analytics";
 import { hasHoursReportsAccess, isHubStaff } from "@/lib/roles";
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { key: "analytics", label: "Analytics", icon: BarChart3 },
+  { key: "compliance", label: "Weekly compliance", icon: UserCheck },
   { key: "insights", label: "Capacity & budget", icon: Gauge },
   { key: "mine", label: "My hours", icon: User },
 ] as const;
@@ -37,7 +39,7 @@ function HoursAnalytics() {
   const router = useRouter();
   const requested = useSearchParams().get("tab");
   const team = hasHoursReportsAccess(session?.user?.role);
-  const tab: Tab = !team ? "mine" : requested === "insights" || requested === "mine" ? requested : "analytics";
+  const tab: Tab = !team ? "mine" : requested === "insights" || requested === "mine" || requested === "compliance" ? requested : "analytics";
 
   if (status === "loading") return null;
   if (!isHubStaff(session?.user?.role)) {
@@ -70,7 +72,7 @@ function HoursAnalytics() {
         ))}
       </nav>
       )}
-      {tab === "analytics" ? <HoursDashboard /> : tab === "insights" ? <HoursInsightsTab /> : <MyHoursAnalytics />}
+      {tab === "analytics" ? <HoursDashboard /> : tab === "compliance" ? <WeeklyCompliance /> : tab === "insights" ? <HoursInsightsTab /> : <MyHoursAnalytics />}
     </div>
   );
 }
