@@ -103,7 +103,9 @@ export async function POST(req: NextRequest) {
   const parsed = await authorizeAndParse(req);
   if (parsed instanceof NextResponse) return parsed;
 
-  if (!process.env.GOOGLE_SHARED_DRIVE_ID?.trim()) {
+  try {
+    sharedDriveId();
+  } catch {
     return NextResponse.json(
       {
         error:

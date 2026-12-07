@@ -655,14 +655,13 @@ function TeamHours({
         zero: mine.filter((b) => b.hours + (b.timeOff ?? 0) === 0).length,
       };
     })
-    .filter((r) => r.people > 0)
-    .sort((a, b) => b.worked - a.worked);
+    .filter((r) => r.people > 0);
   const max = Math.max(1, ...rows.map((r) => r.worked + r.off));
   return (
     <div className={CARD}>
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <div className="text-sm font-medium">Hours by team</div>
-        <div className="text-[11px] text-muted-foreground">Lead from the Team org chart</div>
+        <div className="text-[11px] text-muted-foreground">Areas from the Team org chart</div>
       </div>
       <ul className="space-y-1.5">
         {rows.map((r) => (

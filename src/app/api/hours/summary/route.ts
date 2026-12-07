@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/auth-db";
 import { hasHoursReportsAccess } from "@/lib/roles";
 import { teamWhoLogsTime } from "@/lib/hours/team-loggers";
-import { leadResolver } from "@/lib/hours/team-leads";
+import { hoursTeams } from "@/lib/hours/team-areas-server";
 import { isValidDateString } from "@/lib/hours/validation";
 import { summaryRows, categoriesInRange, departmentBreakdownRows } from "@/lib/hours/analytics-queries";
 import { hoursTeamScope } from "@/lib/hours/team-scope";
@@ -73,18 +73,10 @@ export async function GET(req: NextRequest) {
     .map((c) => ({ ...c, members: c.members.sort((a, b) => b.hours - a.hours) }))
     .sort((a, b) => b.totalHours - a.totalHours);
 
-  // Teams: everyone (with hours or expected to log) under their lead.
+  // Teams: the org chart's area columns (Creative, Web, Paid Media…), with
+  // everyone who has hours or is expected to log.
   const everyone = [...new Set([...byMember.map((m) => m.userId), ...team.map((t) => t.userId)])];
-  const leadOf = await leadResolver(everyone);
-  const teamMap = new Map<string, { key: string; label: string; userIds: string[] }>();
-  for (const id of everyone) {
-    const lead = leadOf(id);
-    const key = lead?.id ?? "none";
-    const t = teamMap.get(key) ?? { key, label: lead ? `${lead.name}'s team` : "No lead", userIds: [] };
-    t.userIds.push(id);
-    teamMap.set(key, t);
-  }
-  const teams = [...teamMap.values()].sort((a, b) => (a.key === "none" ? 1 : b.key === "none" ? -1 : a.label.localeCompare(b.label)));
+  const teams = await hoursTeams(everyone);
 
   return NextResponse.json({
     teams,

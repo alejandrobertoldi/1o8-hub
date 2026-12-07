@@ -8,6 +8,9 @@ vi.mock("@/lib/hours/analytics-queries", () => ({
   departmentBreakdownRows: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock("@/lib/hours/team-loggers", () => ({ teamWhoLogsTime: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/lib/hours/team-areas-server", () => ({ hoursTeams: vi.fn().mockResolvedValue([]) }));
+
 import { GET } from "./route";
 import { getAuthSession } from "@/lib/auth-db";
 import { summaryRows } from "@/lib/hours/analytics-queries";
