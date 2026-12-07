@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   Columns3,
+  ExternalLink,
   FileUp,
   List,
   Plus,
@@ -30,7 +31,7 @@ import {
 } from "@/lib/new-business";
 import { cn } from "@/lib/utils";
 import { DealDialog, type Owner, type formBody } from "./deal-dialog";
-import { daysSince, dealValue, money, shortDate, today } from "./format";
+import { daysSince, dealValue, money, quoteStatusTone, shortDate, today } from "./format";
 import { ImportDialog } from "./import-dialog";
 import { QuotesToLink } from "./quotes-to-link";
 
@@ -632,18 +633,6 @@ function Card({
           {dealValue(o)}
           <ValueTag o={o} />
         </p>
-        {quote && (
-          <p className="mt-1 text-[11px]">
-            <span className="font-mono">#{quote.quoteNumber}</span>{" "}
-            <span className="text-muted-foreground">{quote.status}</span>
-            {quote.views > 0 && (
-              <span className="text-muted-foreground">
-                {" "}
-                · {quote.views} views
-              </span>
-            )}
-          </p>
-        )}
         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <User className="size-3" /> {o.ownerName ?? "No owner"}
@@ -674,6 +663,27 @@ function Card({
           </p>
         )}
       </button>
+      {quote && (
+        // Outside the card button: a link can't sit inside a button.
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2 py-1 text-[11px]">
+          <span className="font-mono font-semibold">#{quote.quoteNumber}</span>
+          <span className={cn("rounded-full px-1.5 py-px font-semibold", quoteStatusTone(quote.status))}>
+            {quote.status}
+          </span>
+          {quote.views > 0 && <span className="text-muted-foreground">{quote.views} views</span>}
+          {o.quotes.length > 1 && <span className="text-muted-foreground">+{o.quotes.length - 1} more</span>}
+          {quote.url && (
+            <a
+              href={quote.url}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-auto inline-flex items-center gap-1 text-brand hover:underline"
+            >
+              Quotient <ExternalLink className="size-3" />
+            </a>
+          )}
+        </div>
+      )}
       <div className="mt-2 flex items-center justify-between border-t pt-2">
         <button
           type="button"

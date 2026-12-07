@@ -8,6 +8,8 @@ import {
 } from "@/lib/db/schema";
 import { normalizeStage, type QuoteSummary } from ".";
 import {
+  isAcceptedStatus,
+  isDeclinedStatus,
   matchQuote,
   needsLinking,
   parseQuotesExport,
@@ -318,14 +320,12 @@ export async function importQuotesExport(csv: string, apply: boolean) {
         continue;
       }
       const status = q.status ?? null;
-      const accepted =
-        status && /accept|complete/.test(status)
-          ? (q.statusChangedAt ?? q.sentAt)
-          : null;
-      const declined =
-        status && /declin/.test(status)
-          ? (q.statusChangedAt ?? q.sentAt)
-          : null;
+      const accepted = isAcceptedStatus(status)
+        ? (q.statusChangedAt ?? q.sentAt)
+        : null;
+      const declined = isDeclinedStatus(status)
+        ? (q.statusChangedAt ?? q.sentAt)
+        : null;
       const values = {
         title: have?.title ?? q.title,
         url: q.url ?? have?.url ?? null,

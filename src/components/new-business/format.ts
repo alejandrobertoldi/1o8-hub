@@ -29,3 +29,12 @@ export function dealValue(
   ].filter(Boolean);
   return parts.length ? parts.join(" + ") : "No value yet";
 }
+
+/** Chip colours for a Quotient status: green won, red lost, blue still open. */
+export function quoteStatusTone(status: string | null) {
+  if (status === "Accepted" || status === "Completed")
+    return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400";
+  if (status === "Declined" || status === "Expired")
+    return "bg-red-500/10 text-red-600";
+  return "bg-sky-500/10 text-sky-700 dark:text-sky-400";
+}

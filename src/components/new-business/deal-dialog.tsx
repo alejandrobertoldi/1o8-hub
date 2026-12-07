@@ -31,7 +31,7 @@ import {
 } from "@/lib/new-business";
 import { suggestedStage } from "@/lib/new-business/quotient";
 import { cn } from "@/lib/utils";
-import { hrefOf, money } from "./format";
+import { hrefOf, money, quoteStatusTone } from "./format";
 import { ClientSetupPanel } from "./client-setup-panel";
 
 export type Owner = { id: string; name: string };
@@ -295,11 +295,7 @@ export function DealDialog({
                   <span
                     className={cn(
                       "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                      q.status === "Accepted"
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                        : q.status === "Declined" || q.status === "Expired"
-                          ? "bg-red-500/10 text-red-600"
-                          : "bg-muted",
+                      quoteStatusTone(q.status),
                     )}
                   >
                     {q.status}

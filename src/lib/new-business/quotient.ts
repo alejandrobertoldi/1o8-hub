@@ -250,6 +250,15 @@ export function quoteStatusLabel(
     : "Sent";
 }
 
+/**
+ * Whether an export status means won or lost. Quotient calls a sent quote
+ * "Awaiting acceptance", so "accept" alone is not enough.
+ */
+export const isAcceptedStatus = (s: string | null | undefined) =>
+  /^\s*(accepted|completed)\b/i.test(s ?? "");
+export const isDeclinedStatus = (s: string | null | undefined) =>
+  /^\s*declined\b/i.test(s ?? "");
+
 // ─── Matching a quote to a deal ──────────────────────────────────────
 
 export type MatchableDeal = {

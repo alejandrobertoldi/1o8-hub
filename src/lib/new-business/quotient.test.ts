@@ -217,3 +217,14 @@ describe("needsLinking", () => {
     expect(needsLinking({ status: "Declined", sentAt: "2026-11-28T00:00:00Z", settledAt: null }, now)).toBe(true);
   });
 });
+
+describe("export statuses", () => {
+  it("does not read Awaiting acceptance as accepted", async () => {
+    const { isAcceptedStatus, isDeclinedStatus } = await import("./quotient");
+    expect(isAcceptedStatus("awaiting acceptance")).toBe(false);
+    expect(isAcceptedStatus("Accepted")).toBe(true);
+    expect(isAcceptedStatus("completed")).toBe(true);
+    expect(isDeclinedStatus("Declined")).toBe(true);
+    expect(isDeclinedStatus("awaiting acceptance")).toBe(false);
+  });
+});
