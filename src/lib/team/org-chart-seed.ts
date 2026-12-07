@@ -41,7 +41,6 @@ export const ORG_CHART_SEED: SeedSeat = {
                 ...seats("Project Manager", [null, null]),
               ],
             },
-            { title: "Strategy", person: null, area: "strategy" },
             {
               title: "Creative Director",
               person: "Jason Geis",
