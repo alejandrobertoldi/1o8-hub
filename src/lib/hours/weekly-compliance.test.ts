@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupByLead, groupText, lastFullWeek, leadFor, type ComplianceRow, type Seat } from "./weekly-compliance";
+import { groupByArea, groupByLead, groupText, lastFullWeek, leadFor, type ComplianceRow, type Seat } from "./weekly-compliance";
 
 const p = (id: string, name = id) => ({ id, name, email: `${id}@x.com` });
 const seats: Seat[] = [
@@ -40,4 +40,30 @@ describe("groupByLead", () => {
 it("lastFullWeek is the Monday before this week's", () => {
   expect(lastFullWeek("2026-12-07")).toBe("2026-11-30");
   expect(lastFullWeek("2026-12-13")).toBe("2026-11-30");
+});
+
+describe("groupByArea", () => {
+  const order = [
+    { key: "web", label: "Web" },
+    { key: "email", label: "Email" },
+    { key: "leadership", label: "Leadership" },
+    { key: "none", label: "No team" },
+  ];
+  const team: Record<string, string> = { derrick: "web", chohdi: "web", tiff: "email", ryshel: "email", bruna: "leadership" };
+  const heads: Record<string, ReturnType<typeof p>> = { web: p("derrick", "Derrick"), email: p("tiff", "Tiff") };
+  const groups = groupByArea([row("ryshel", 40), row("chohdi", 20), row("derrick", 0), row("tiff", 40), row("bruna", 40)], {
+    order,
+    teamOf: (id) => team[id] ?? "none",
+    headOf: (k) => heads[k] ?? null,
+    leadOf: () => p("aalap", "Aalap"),
+  });
+  it("groups by area, sends each to its head, and the heads to their lead", () => {
+    expect(groups.map((g) => [g.label, g.lead?.id ?? null, g.rows.map((r) => r.userId)])).toEqual([
+      ["Web", "derrick", ["chohdi"]],
+      ["Email", "tiff", ["ryshel"]],
+      ["Team leads", "aalap", ["derrick", "tiff"]],
+      ["Leadership", null, ["bruna"]],
+    ]);
+    expect(groups.find((g) => g.key === "leads")?.short).toBe(1);
+  });
 });

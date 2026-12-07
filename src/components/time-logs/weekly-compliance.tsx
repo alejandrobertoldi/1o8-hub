@@ -45,11 +45,11 @@ export function WeeklyCompliance() {
   });
 
   const send = useMutation({
-    mutationFn: async (leadIds: string[]) => {
+    mutationFn: async (groupKeys: string[]) => {
       const res = await fetch("/api/hours/weekly-compliance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ week: data!.week, leadIds }),
+        body: JSON.stringify({ week: data!.week, groupKeys }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "Could not send");
@@ -100,14 +100,17 @@ export function WeeklyCompliance() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Expected = 8 h per workday (each person&apos;s holidays excluded); logged PTO counts. Each person is under their lead in the
-        Team org chart, or their department&apos;s lead when they have no seat.
+        Expected = 8 h per workday (each person&apos;s holidays excluded); logged PTO counts. Teams are the Team org chart&apos;s areas;
+        each goes to the person heading it, and the team leads go to their own lead.
       </p>
 
       {data.groups.map((g) => (
-        <section key={g.lead?.id ?? "none"} className="rounded-xl border bg-card">
+        <section key={g.key} className="rounded-xl border bg-card">
           <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
-            <h2 className="text-sm font-bold">{g.lead ? `${g.lead.name}'s team` : "No lead in the org chart"}</h2>
+            <h2 className="text-sm font-bold">
+              {g.label}
+              <span className="ml-1.5 font-normal text-muted-foreground">{g.lead ? `· goes to ${g.lead.name}` : "· nobody to send to"}</span>
+            </h2>
             <span className={cn("text-xs", g.short ? "text-red-500" : "text-emerald-600")}>
               {g.short ? `${g.short} missing hours` : "All on track"}
             </span>
@@ -164,7 +167,7 @@ export function WeeklyCompliance() {
             <AlertDialogTitle>Email the week of {data.label}?</AlertDialogTitle>
             <AlertDialogDescription>
               Each lead gets their team&apos;s table, with replies going to you:{" "}
-              {confirm?.map((g) => `${g.lead?.name} (${g.lead?.email ?? "no email"})`).join(", ")}.
+              {confirm?.map((g) => `${g.lead?.name} for ${g.label} (${g.lead?.email ?? "no email"})`).join(", ")}.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -173,7 +176,7 @@ export function WeeklyCompliance() {
               disabled={send.isPending}
               onClick={(e) => {
                 e.preventDefault();
-                send.mutate(confirm!.map((g) => g.lead!.id));
+                send.mutate(confirm!.map((g) => g.key));
               }}
             >
               {send.isPending ? "Sending…" : "Send"}

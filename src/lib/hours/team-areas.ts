@@ -3,7 +3,7 @@
  * Paid Media, Email, Accounts…). Pure: takes the flat seat list.
  */
 
-export type AreaSeat = { id: string; area: string | null; parentId: string | null; person: { id: string } | null };
+export type AreaSeat = { id: string; area: string | null; parentId: string | null; person: { id: string; name?: string | null; email?: string | null } | null };
 
 /** Display order, as the team reads it. */
 export const HOURS_TEAMS = [
@@ -80,4 +80,20 @@ export function groupByTeam(userIds: string[], teamOf: (userId: string) => Hours
   return HOURS_TEAMS.map((t) => ({ key: t.key as string, label: t.label as string, userIds: userIds.filter((id) => teamOf(id) === t.key) })).filter(
     (t) => t.userIds.length > 0,
   );
+}
+
+/**
+ * The person heading each team area: whoever holds the topmost seat of that
+ * area (the column's head card). Areas whose head seat is open are left out.
+ */
+export function areaHeads(seats: AreaSeat[]): Map<string, { id: string; name: string; email: string | null }> {
+  const byId = new Map(seats.map((s) => [s.id, s]));
+  const heads = new Map<string, { id: string; name: string; email: string | null }>();
+  for (const s of seats) {
+    if (!s.area || !TEAM_AREAS.has(s.area) || heads.has(s.area)) continue;
+    const parent = s.parentId ? byId.get(s.parentId) : undefined;
+    if (parent?.area === s.area) continue;
+    if (s.person) heads.set(s.area, { id: s.person.id, name: s.person.name ?? "—", email: s.person.email ?? null });
+  }
+  return heads;
 }

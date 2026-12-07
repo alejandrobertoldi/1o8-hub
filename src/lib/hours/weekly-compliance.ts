@@ -19,7 +19,8 @@ export type ComplianceRow = {
 };
 
 export type Lead = { id: string; name: string; email: string | null };
-export type LeadGroup = { lead: Lead | null; rows: ComplianceRow[]; short: number };
+/** `key`/`label` name the group (an org chart area, "Team leads", or a lead's team). */
+export type LeadGroup = { key: string; label: string; lead: Lead | null; rows: ComplianceRow[]; short: number };
 
 export type Seat = { id: string; parentId: string | null; person: { id: string; name: string | null; email: string | null } | null };
 
@@ -67,7 +68,7 @@ export function groupByLead(rows: ComplianceRow[], leadOf: (userId: string) => L
   for (const r of rows) {
     const lead = leadOf(r.userId);
     const k = lead?.id ?? "none";
-    const g = groups.get(k) ?? { lead, rows: [], short: 0 };
+    const g = groups.get(k) ?? { key: k, label: lead ? `${lead.name}'s team` : "No lead in the org chart", lead, rows: [], short: 0 };
     g.rows.push(r);
     if (!isCompliant(r)) g.short += 1;
     groups.set(k, g);
@@ -87,11 +88,48 @@ export function weekLabel(monday: string) {
   return `${fmt(monday)} – ${fmt(addDays(monday, 6))}`;
 }
 
+/**
+ * Groups by org chart area (Creative, Web, Paid Media…), in `order`. Each
+ * area's group goes to the person heading that area; the area heads
+ * themselves form a "Team leads" group that goes to their own lead.
+ */
+export function groupByArea(
+  rows: ComplianceRow[],
+  opts: {
+    order: readonly { key: string; label: string }[];
+    teamOf: (userId: string) => string;
+    headOf: (teamKey: string) => Lead | null;
+    leadOf: (userId: string) => Lead | null;
+  },
+): LeadGroup[] {
+  const groups = new Map<string, LeadGroup>();
+  const add = (key: string, label: string, lead: Lead | null, r: ComplianceRow) => {
+    const g = groups.get(key) ?? { key, label, lead, rows: [], short: 0 };
+    g.rows.push(r);
+    if (!isCompliant(r)) g.short += 1;
+    groups.set(key, g);
+  };
+  for (const r of rows) {
+    const team = opts.teamOf(r.userId);
+    const head = opts.headOf(team);
+    if (head?.id === r.userId) add("leads", "Team leads", opts.leadOf(r.userId), r);
+    else add(team, opts.order.find((t) => t.key === team)?.label ?? team, head, r);
+  }
+  const rank = (k: string) => {
+    if (k === "leads") return opts.order.findIndex((t) => t.key === "leadership") - 0.5;
+    const i = opts.order.findIndex((t) => t.key === k);
+    return i < 0 ? 999 : i;
+  };
+  return [...groups.values()]
+    .map((g) => ({ ...g, rows: g.rows.sort((a, b) => b.gap - a.gap || a.name.localeCompare(b.name)) }))
+    .sort((a, b) => rank(a.key) - rank(b.key));
+}
+
 /** Plain text for Slack or a quick message. */
 export function groupText(g: LeadGroup, monday: string): string {
   const short = g.rows.filter((r) => !isCompliant(r));
   const lines = [
-    `Hours for the week of ${weekLabel(monday)}${g.lead ? ` (${g.lead.name}'s team)` : ""}: ${g.rows.length - short.length}/${g.rows.length} on track.`,
+    `Hours for the week of ${weekLabel(monday)} (${g.label}): ${g.rows.length - short.length}/${g.rows.length} on track.`,
   ];
   if (short.length) {
     lines.push("Missing hours:");
