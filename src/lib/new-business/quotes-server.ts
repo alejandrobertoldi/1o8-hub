@@ -289,7 +289,7 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
         .where(eq(newBusinessQuotes.id, row.id));
     }
   }
-  if (dealId)
+  if (dealId) {
     await applyQuoteToDeal(
       dealId,
       q,
@@ -297,6 +297,12 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
         e.event === "quote_accepted" ||
         e.event === "quote_completed",
     );
+    // Dynamic import: server.ts imports this file.
+    const { autoMoveFromQuote } = await import("./server");
+    await autoMoveFromQuote(dealId, e.event, q.quoteNumber).catch((err) =>
+      console.error("[quotient] auto move", q.quoteNumber, err),
+    );
+  }
   return {
     ok: true as const,
     quoteNumber: q.quoteNumber,
@@ -322,6 +328,13 @@ export async function linkQuote(quoteId: string, dealId: string | null) {
       },
       true,
     );
+  if (q && dealId) {
+    const { autoMoveFromQuote } = await import("./server");
+    const event = q.declinedAt ? null : q.acceptedAt ? "quote_accepted" : q.sentAt ? "quote_sent" : q.lastEvent;
+    await autoMoveFromQuote(dealId, event, q.quoteNumber).catch((err) =>
+      console.error("[quotient] auto move", q.quoteNumber, err),
+    );
+  }
   return q ?? null;
 }
 

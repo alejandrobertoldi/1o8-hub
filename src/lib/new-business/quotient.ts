@@ -359,26 +359,36 @@ export function matchQuote(
 }
 
 /**
- * What the deal should do after a quote event. We suggest; the owner confirms.
- * Sent → Proposal sent (if earlier); accepted/completed → Won; declined → Lost.
+ * The move a quote event makes on its own: sent → Proposal sent (from an
+ * earlier stage); accepted → Contract sent, where the contract and onboarding
+ * checklist must be finished before Won.
+ */
+export function autoStage(
+  event: string | null,
+  dealStage: string,
+): "proposal_sent" | "contract_sent" | null {
+  if (
+    (event === "quote_accepted" || event === "quote_completed") &&
+    ["lead", "capability_meet", "discovery", "proposal_sent", "on_hold"].includes(dealStage)
+  )
+    return "contract_sent";
+  if (event === "quote_sent" && ["lead", "capability_meet", "discovery"].includes(dealStage))
+    return "proposal_sent";
+  return null;
+}
+
+/**
+ * What the deal dialog offers after a quote event, for the owner to confirm:
+ * declined → Lost (it needs a reason), accepted on a lost deal → Contract
+ * sent, and any automatic move that didn't happen (a quote linked by hand).
  */
 export function suggestedStage(
   event: string | null,
   dealStage: string,
-): "proposal_sent" | "won" | "lost" | null {
-  if (
-    (event === "quote_accepted" || event === "quote_completed") &&
-    dealStage !== "won"
-  )
-    return "won";
-  if (event === "quote_declined" && dealStage !== "lost" && dealStage !== "won")
-    return "lost";
-  if (
-    event === "quote_sent" &&
-    ["lead", "capability_meet", "discovery"].includes(dealStage)
-  )
-    return "proposal_sent";
-  return null;
+): "proposal_sent" | "contract_sent" | "lost" | null {
+  if (event === "quote_declined" && dealStage !== "lost" && dealStage !== "won") return "lost";
+  if ((event === "quote_accepted" || event === "quote_completed") && dealStage === "lost") return "contract_sent";
+  return autoStage(event, dealStage);
 }
 
 // ─── The "Summary of Quotes" export ──────────────────────────────────

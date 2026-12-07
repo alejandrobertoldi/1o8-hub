@@ -5042,6 +5042,8 @@ export const newBusinessOpportunities = pgTable(
     services: text("services").array().notNull().default([]),
     // { "Email": { monthly, oneTime } }: $ per service line, for resource planning.
     serviceFees: jsonb("service_fees").notNull().default({}),
+    /** Contract sent / signed (or not needed), ticked by hand; see closeChecklist(). */
+    closeChecklist: jsonb("close_checklist").notNull().default({}),
     scopeCategory: varchar("scope_category", { length: 40 }),
     // Beta-era value fields: read only as a fallback when the fees below are empty.
     dealType: varchar("deal_type", { length: 20 }).notNull().default("retainer"),

@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { hrefOf, money, quoteStatusTone } from "./format";
 import { ActivityLog } from "./activity-log";
 import { ClientSetupPanel } from "./client-setup-panel";
+import { CloseChecklistPanel } from "./close-checklist";
 
 export type Owner = { id: string; name: string };
 
@@ -264,6 +265,10 @@ export function DealDialog({
     termMonths: numOrNull(form.termMonths),
   });
   const stageMoved = !!existing && form.stage !== existing.stage;
+  const [checklist, setChecklist] = useState(existing?.checklist ?? []);
+  const showChecklist =
+    !!existing && (existing.stage === "contract_sent" || existing.stage === "won" || form.stage === "won");
+  const wonBlocked = stageMoved && form.stage === "won" && checklist.some((i) => !i.done);
   const latest = existing?.quotes[0];
   const suggestion =
     existing && latest
@@ -290,7 +295,15 @@ export function DealDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {existing && existing.stage === "won" && <ClientSetupPanel deal={existing} />}
+        {showChecklist && (
+          <CloseChecklistPanel
+            dealId={existing!.id}
+            clientIdCode={existing!.clientIdCode}
+            items={checklist}
+            onChange={setChecklist}
+          />
+        )}
+        {showChecklist && <ClientSetupPanel deal={existing!} />}
 
         {existing && existing.quotes.length > 0 && (
           <div className="rounded-lg border bg-muted/30 p-3">
@@ -508,6 +521,12 @@ export function DealDialog({
                 ))}
               </select>
             </Field>
+            {wonBlocked && (
+              <p className="text-sm font-semibold text-red-500 sm:col-span-2">
+                Won is locked until the close checklist at the top is done. Missing:{" "}
+                {checklist.filter((i) => !i.done).map((i) => i.label).join(", ")}.
+              </p>
+            )}
             {stageMoved && (
               <Field
                 id="nb-stage-note"
@@ -807,8 +826,14 @@ export function DealDialog({
               variant="brand"
               type="submit"
               form="nb-form"
-              disabled={saving || (stageMoved && !form.stageNote.trim())}
-              title={stageMoved && !form.stageNote.trim() ? "Say what happened and why it moves" : undefined}
+              disabled={saving || (stageMoved && !form.stageNote.trim()) || wonBlocked}
+              title={
+                wonBlocked
+                  ? "Finish the close checklist before Won"
+                  : stageMoved && !form.stageNote.trim()
+                    ? "Say what happened and why it moves"
+                    : undefined
+              }
             >
               {saving ? "Saving…" : "Save"}
             </Button>

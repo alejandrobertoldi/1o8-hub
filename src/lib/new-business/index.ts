@@ -365,6 +365,8 @@ export type OpportunityView = {
   quotes: QuoteSummary[];
   /** The latest entry in the deal's log: when, by whom, what. */
   lastActivity: { at: string; by: string | null; summary: string } | null;
+  /** Contract and first onboarding steps; all must be done before the deal is Won. */
+  checklist: ChecklistItem[];
 };
 
 export type ServiceFees = Record<string, { monthly: number | null; oneTime: number | null }>;
@@ -589,3 +591,77 @@ export function activitySummary(a: { kind: string; fromStage: string | null; toS
     return `${a.fromStage ? stageLabel(a.fromStage) : "?"} → ${stageLabel(a.toStage ?? "")}${a.note ? `: ${a.note}` : ""}`;
   return `Updated ${a.changes.map((c) => c.label).join(", ")}`;
 }
+
+
+// ─── Close checklist (Contract sent → Won) ───────────────────────────
+
+/** The hand-ticked part of the checklist, stored on the deal. */
+export type CloseChecklist = {
+  contractSent?: { at: string; by: string | null } | null;
+  contractSigned?: { at: string; by: string | null } | null;
+  /** The accepted quote is the signed agreement: no separate contract. */
+  contractNotNeeded?: { at: string; by: string | null } | null;
+};
+export const MANUAL_CHECKLIST_KEYS = ["contractSent", "contractSigned", "contractNotNeeded"] as const;
+export type ManualChecklistKey = (typeof MANUAL_CHECKLIST_KEYS)[number];
+
+export type ChecklistItem = {
+  key: string;
+  label: string;
+  done: boolean;
+  /** Ticked by hand on the deal; the others follow the client's onboarding. */
+  manual: boolean;
+  hint?: string;
+};
+
+/** Client onboarding steps that must be done before Won. */
+export const CHECKLIST_ONBOARDING_STEPS: { key: string; label: string }[] = [
+  { key: "assign_team", label: "Team assigned" },
+  { key: "setup_asana", label: "Asana project set up" },
+  { key: "drive_folders", label: "Drive folders created" },
+];
+
+/**
+ * What must be done before a deal is Won: the contract (sent and signed, or
+ * not needed because the accepted quote is the agreement), the client in the
+ * hub, and its first onboarding steps.
+ */
+export function closeChecklist(
+  d: { clientIdCode: string | null; closeChecklist: CloseChecklist | null | undefined },
+  completedSteps: ReadonlySet<string>,
+): ChecklistItem[] {
+  const c = d.closeChecklist ?? {};
+  const noContract = !!c.contractNotNeeded;
+  return [
+    {
+      key: "contractSent",
+      label: "Contract sent",
+      done: noContract || !!c.contractSent,
+      manual: true,
+      hint: noContract ? "Not needed: the accepted quote is the agreement" : undefined,
+    },
+    {
+      key: "contractSigned",
+      label: "Contract signed",
+      done: noContract || !!c.contractSigned,
+      manual: true,
+      hint: noContract ? "Not needed: the accepted quote is the agreement" : undefined,
+    },
+    {
+      key: "client",
+      label: "Client created in the hub",
+      done: !!d.clientIdCode,
+      manual: false,
+      hint: d.clientIdCode ? d.clientIdCode : "Create or link the client below",
+    },
+    ...CHECKLIST_ONBOARDING_STEPS.map((s) => ({
+      key: s.key,
+      label: s.label,
+      done: !!d.clientIdCode && completedSteps.has(s.key),
+      manual: false,
+      hint: d.clientIdCode ? "From the client's onboarding" : "Needs the client first",
+    })),
+  ];
+}
+
+export const checklistMissing = (items: ChecklistItem[]) => items.filter((i) => !i.done);

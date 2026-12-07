@@ -32,10 +32,17 @@ import {
 } from "@/lib/new-business";
 import { cn } from "@/lib/utils";
 import { DealDialog, type Owner, type formBody } from "./deal-dialog";
-import { daysSince, dealValue, money, quoteStatusTone, shortDate, today } from "./format";
+import {
+  daysSince,
+  dealValue,
+  money,
+  quoteStatusTone,
+  shortDate,
+  today,
+} from "./format";
 import { ImportDialog } from "./import-dialog";
 import { MoveDialog, type MoveBody, type PendingMove } from "./move-dialog";
-import { ServicePipeline } from "./service-pipeline";
+import { ServicePipeline, WinLoss } from "./service-pipeline";
 import { whenLabel } from "./activity-log";
 import { QuotesToLink } from "./quotes-to-link";
 
@@ -79,6 +86,7 @@ export function PipelineBoard() {
   const [importing, setImporting] = useState(false);
   const [closedTab, setClosedTab] = useState<StageId>("won");
   const [view, setView] = useState<View>("board");
+  const [tab, setTab] = useState<"pipeline" | "insights">("pipeline");
   const [owner, setOwner] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({
     key: "nextStepDate",
@@ -202,333 +210,372 @@ export function PipelineBoard() {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile
-          label="Open monthly"
-          value={`${money(totals.monthly)}/mo`}
-          sub={`Weighted ${money(totals.weightedMonthly)}/mo · plus ${money(totals.oneTime)} one-time`}
-        />
-        <Tile
-          label="First-year value"
-          value={money(totals.firstYear)}
-          sub={`Weighted ${money(totals.weightedFirstYear)} · ${totals.count} open deals`}
-        />
-        <Tile
-          label="Follow-up"
-          value={`${overdue} overdue`}
-          sub={`${noNextStep} with no next step · ${totals.noValue} with no value · ${totals.estimates} on a default estimate`}
-          warn={overdue > 0}
-        />
-        <Tile
-          label="Hours invested"
-          value={`${hoursTotal.toLocaleString("en-US", { maximumFractionDigits: 2 })} h`}
-          sub="Logged to pitch numbers, all time"
-        />
+      <div className="flex flex-wrap items-center gap-2 border-b">
+        {(
+          [
+            ["pipeline", "Pipeline & follow-up"],
+            ["insights", "Insights"],
+          ] as const
+        ).map(([t, label]) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-2 text-sm font-semibold",
+              tab === t
+                ? "border-brand text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+        <div className="ml-auto pb-1">
+          <select
+            aria-label="Owner"
+            value={owner}
+            onChange={(e) => setOwner(e.target.value)}
+            className="h-8 rounded-full border border-field-border bg-field-bg px-3 text-xs text-field-text"
+          >
+            <option value="">Every owner</option>
+            {[
+              ...new Map(
+                all
+                  .filter((o) => o.ownerId)
+                  .map((o) => [o.ownerId!, o.ownerName ?? "?"]),
+              ).entries(),
+            ].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+            <option value="none">No owner</option>
+          </select>
+        </div>
       </div>
 
-      <ServicePipeline deals={opps} />
-
-      <QuotesToLink deals={all} />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-full border p-0.5">
-          {(
-            [
-              ["board", Columns3, "Board"],
-              ["list", List, "List"],
-            ] as const
-          ).map(([v, Icon, label]) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold",
-                view === v
-                  ? "bg-brand text-brand-foreground"
-                  : "text-muted-foreground",
-              )}
-            >
-              <Icon className="size-3.5" /> {label}
-            </button>
-          ))}
-        </div>
-        <select
-          aria-label="Owner"
-          value={owner}
-          onChange={(e) => setOwner(e.target.value)}
-          className="h-8 rounded-full border border-field-border bg-field-bg px-3 text-xs text-field-text"
-        >
-          <option value="">Every owner</option>
-          {[
-            ...new Map(
-              all
-                .filter((o) => o.ownerId)
-                .map((o) => [o.ownerId!, o.ownerName ?? "?"]),
-            ).entries(),
-          ].map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-          <option value="none">No owner</option>
-        </select>
-      </div>
-
-      {isLoading ? (
-        <div className="grid gap-3 md:grid-cols-5">
-          {OPEN_STAGES.map((s) => (
-            <Skeleton key={s.id} className="h-64 rounded-xl" />
-          ))}
-        </div>
-      ) : view === "board" ? (
-        <div className="-mx-4 overflow-x-auto px-4 pb-2">
-          <div className="grid min-w-[1100px] grid-cols-5 gap-3">
-            {OPEN_STAGES.map((s, i) => {
-              const cards = opps
-                .filter((o) => o.stage === s.id)
-                .sort((a, b) =>
-                  (a.nextStepDate ?? "9999").localeCompare(
-                    b.nextStepDate ?? "9999",
-                  ),
-                );
-              const weighted = cards.reduce(
-                (a, o) => a + (o.monthlyFee ?? 0) * o.probability,
-                0,
-              );
-              return (
-                <section
-                  key={s.id}
-                  className="flex flex-col rounded-xl border bg-muted/30 p-2"
-                >
-                  <header className="px-1.5 pb-2 pt-1">
-                    <div className="flex items-baseline justify-between">
-                      <h2 className="text-xs font-bold uppercase tracking-wider">
-                        {s.label}
-                      </h2>
-                      <span className="text-[11px] text-muted-foreground">
-                        {cards.length} · {Math.round(s.probability * 100)}%
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      {money(weighted)}/mo weighted
-                    </p>
-                  </header>
-                  <div className="flex flex-1 flex-col gap-2">
-                    {cards.length === 0 && (
-                      <p className="px-1.5 py-4 text-center text-xs text-muted-foreground">
-                        Nothing here
-                      </p>
-                    )}
-                    {cards.map((o) => (
-                      <Card
-                        key={o.id}
-                        o={o}
-                        onOpen={() => setEditing(o)}
-                        onBack={
-                          i > 0
-                            ? () =>
-                                setPendingMove({
-                                  deal: o,
-                                  stage: OPEN_STAGES[i - 1].id,
-                                })
-                            : undefined
-                        }
-                        onNext={
-                          i < OPEN_STAGES.length - 1
-                            ? () =>
-                                setPendingMove({
-                                  deal: o,
-                                  stage: OPEN_STAGES[i + 1].id,
-                                })
-                            : undefined
-                        }
-                        busy={move.isPending}
-                      />
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
+      {tab === "insights" ? (
+        <div className="space-y-6">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Tile
+              label="Open monthly"
+              value={`${money(totals.monthly)}/mo`}
+              sub={`Weighted ${money(totals.weightedMonthly)}/mo · plus ${money(totals.oneTime)} one-time`}
+            />
+            <Tile
+              label="First-year value"
+              value={money(totals.firstYear)}
+              sub={`Weighted ${money(totals.weightedFirstYear)} · ${totals.count} open deals`}
+            />
+            <Tile
+              label="Follow-up"
+              value={`${overdue} overdue`}
+              sub={`${noNextStep} with no next step · ${totals.noValue} with no value · ${totals.estimates} on a default estimate`}
+              warn={overdue > 0}
+            />
+            <Tile
+              label="Hours invested"
+              value={`${hoursTotal.toLocaleString("en-US", { maximumFractionDigits: 2 })} h`}
+              sub="Logged to pitch numbers, all time"
+            />
           </div>
+
+          <ServicePipeline deals={opps} />
+          <WinLoss deals={opps} />
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border bg-card">
-          <table className="w-full min-w-[1100px] text-left text-sm">
-            <thead className="border-b text-[10px] uppercase tracking-wider text-muted-foreground">
-              <tr>
-                {(
-                  [
-                    ["prospectName", "Company"],
-                    ["stage", "Stage"],
-                    ["ownerName", "Owner"],
-                    ["monthlyFee", "Monthly"],
-                    ["oneTimeFee", "One-time"],
-                    ["firstYearValue", "First year"],
-                    ["probability", "Prob."],
-                    ["lastTouchDate", "Last touch"],
-                    ["nextStepDate", "Next step"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <th key={k} className="px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSort((s) => ({
-                          key: k,
-                          asc: s.key === k ? !s.asc : true,
-                        }))
-                      }
-                      className="font-bold uppercase hover:text-foreground"
+        <div className="space-y-6">
+          <QuotesToLink deals={all} />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-full border p-0.5">
+              {(
+                [
+                  ["board", Columns3, "Board"],
+                  ["list", List, "List"],
+                ] as const
+              ).map(([v, Icon, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setView(v)}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold",
+                    view === v
+                      ? "bg-brand text-brand-foreground"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" /> {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {isLoading ? (
+            <div className="grid gap-3 md:grid-cols-5">
+              {OPEN_STAGES.map((s) => (
+                <Skeleton key={s.id} className="h-64 rounded-xl" />
+              ))}
+            </div>
+          ) : view === "board" ? (
+            <div className="-mx-4 overflow-x-auto px-4 pb-2">
+              <div className="grid min-w-[1100px] grid-cols-5 gap-3">
+                {OPEN_STAGES.map((s, i) => {
+                  const cards = opps
+                    .filter((o) => o.stage === s.id)
+                    .sort((a, b) =>
+                      (a.nextStepDate ?? "9999").localeCompare(
+                        b.nextStepDate ?? "9999",
+                      ),
+                    );
+                  const weighted = cards.reduce(
+                    (a, o) => a + (o.monthlyFee ?? 0) * o.probability,
+                    0,
+                  );
+                  return (
+                    <section
+                      key={s.id}
+                      className="flex flex-col rounded-xl border bg-muted/30 p-2"
                     >
-                      {label}
-                      {sort.key === k ? (sort.asc ? " ↑" : " ↓") : ""}
-                    </button>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {sorted.map((o) => {
-                const late = !!o.nextStepDate && o.nextStepDate < today();
-                return (
-                  <tr
-                    key={o.id}
-                    onClick={() => setEditing(o)}
-                    className="cursor-pointer align-top hover:bg-muted/50"
-                  >
-                    <td className="px-3 py-2">
-                      <span className="font-semibold">{o.prospectName}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {[o.contactName, o.services.join(", ")]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      {stageLabel(o.stage)}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      {o.ownerName ?? "—"}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {o.monthlyFee != null ? money(o.monthlyFee) : "—"}
-                      <ValueTag o={o} />
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {o.oneTimeFee != null ? money(o.oneTimeFee) : "—"}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {o.firstYearValue != null ? money(o.firstYearValue) : "—"}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {Math.round(o.probability * 100)}%
-                      {o.probabilityOverride != null && (
-                        <span
-                          title="Set by hand, not the stage's"
-                          className="text-amber-600"
+                      <header className="px-1.5 pb-2 pt-1">
+                        <div className="flex items-baseline justify-between">
+                          <h2 className="text-xs font-bold uppercase tracking-wider">
+                            {s.label}
+                          </h2>
+                          <span className="text-[11px] text-muted-foreground">
+                            {cards.length} · {Math.round(s.probability * 100)}%
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          {money(weighted)}/mo weighted
+                        </p>
+                      </header>
+                      <div className="flex flex-1 flex-col gap-2">
+                        {cards.length === 0 && (
+                          <p className="px-1.5 py-4 text-center text-xs text-muted-foreground">
+                            Nothing here
+                          </p>
+                        )}
+                        {cards.map((o) => (
+                          <Card
+                            key={o.id}
+                            o={o}
+                            onOpen={() => setEditing(o)}
+                            onBack={
+                              i > 0
+                                ? () =>
+                                    setPendingMove({
+                                      deal: o,
+                                      stage: OPEN_STAGES[i - 1].id,
+                                    })
+                                : undefined
+                            }
+                            onNext={
+                              i < OPEN_STAGES.length - 1
+                                ? () =>
+                                    setPendingMove({
+                                      deal: o,
+                                      stage: OPEN_STAGES[i + 1].id,
+                                    })
+                                : undefined
+                            }
+                            busy={move.isPending}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border bg-card">
+              <table className="w-full min-w-[1100px] text-left text-sm">
+                <thead className="border-b text-[10px] uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    {(
+                      [
+                        ["prospectName", "Company"],
+                        ["stage", "Stage"],
+                        ["ownerName", "Owner"],
+                        ["monthlyFee", "Monthly"],
+                        ["oneTimeFee", "One-time"],
+                        ["firstYearValue", "First year"],
+                        ["probability", "Prob."],
+                        ["lastTouchDate", "Last touch"],
+                        ["nextStepDate", "Next step"],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <th key={k} className="px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSort((s) => ({
+                              key: k,
+                              asc: s.key === k ? !s.asc : true,
+                            }))
+                          }
+                          className="font-bold uppercase hover:text-foreground"
                         >
-                          *
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      {shortDate(o.lastTouchDate)}
-                    </td>
-                    <td
-                      className={cn(
-                        "max-w-[22rem] px-3 py-2",
-                        late && "text-red-500",
-                      )}
-                    >
-                      {o.nextStep ? (
-                        <>
-                          <span className="line-clamp-2">{o.nextStep}</span>
-                          {o.nextStepDate && (
-                            <span className="text-xs font-semibold">
-                              {shortDate(o.nextStepDate)}
+                          {label}
+                          {sort.key === k ? (sort.asc ? " ↑" : " ↓") : ""}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {sorted.map((o) => {
+                    const late = !!o.nextStepDate && o.nextStepDate < today();
+                    return (
+                      <tr
+                        key={o.id}
+                        onClick={() => setEditing(o)}
+                        className="cursor-pointer align-top hover:bg-muted/50"
+                      >
+                        <td className="px-3 py-2">
+                          <span className="font-semibold">
+                            {o.prospectName}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {[o.contactName, o.services.join(", ")]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {stageLabel(o.stage)}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {o.ownerName ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {o.monthlyFee != null ? money(o.monthlyFee) : "—"}
+                          <ValueTag o={o} />
+                        </td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {o.oneTimeFee != null ? money(o.oneTimeFee) : "—"}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {o.firstYearValue != null
+                            ? money(o.firstYearValue)
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {Math.round(o.probability * 100)}%
+                          {o.probabilityOverride != null && (
+                            <span
+                              title="Set by hand, not the stage's"
+                              className="text-amber-600"
+                            >
+                              *
                             </span>
                           )}
-                        </>
-                      ) : (
-                        <span className="text-xs font-semibold text-amber-600">
-                          No next step
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {shortDate(o.lastTouchDate)}
+                        </td>
+                        <td
+                          className={cn(
+                            "max-w-[22rem] px-3 py-2",
+                            late && "text-red-500",
+                          )}
+                        >
+                          {o.nextStep ? (
+                            <>
+                              <span className="line-clamp-2">{o.nextStep}</span>
+                              {o.nextStepDate && (
+                                <span className="text-xs font-semibold">
+                                  {shortDate(o.nextStepDate)}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-xs font-semibold text-amber-600">
+                              No next step
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <section className="rounded-xl border bg-card">
+            <div className="flex flex-wrap gap-1 border-b p-2">
+              {CLOSED_STAGES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setClosedTab(s.id)}
+                  className={cn(
+                    "rounded-full px-3 py-1 text-xs font-semibold",
+                    closedTab === s.id
+                      ? "bg-brand text-brand-foreground"
+                      : "text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  {s.label} ({opps.filter((o) => o.stage === s.id).length})
+                </button>
+              ))}
+            </div>
+            {closed.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">
+                No {stageLabel(closedTab).toLowerCase()} deals yet.
+              </p>
+            ) : (
+              <ul className="divide-y">
+                {closed.map((o) => (
+                  <li key={o.id}>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(o)}
+                      className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-left text-sm hover:bg-muted/50"
+                    >
+                      <span className="font-semibold">{o.prospectName}</span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {o.projectNumber}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {dealValue(o)}
+                      </span>
+                      {o.quoteNumbers.length > 0 && (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {o.quoteNumbers.map((q) => `#${q}`).join(" ")}
                         </span>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      <span className="text-muted-foreground">{o.hours} h</span>
+                      {o.stage === "lost" &&
+                        (o.lostCategory || o.lostReason) && (
+                          <span className="text-muted-foreground">
+                            {[lostReasonLabel(o.lostCategory), o.lostReason]
+                              .filter(Boolean)
+                              .join(": ")}
+                          </span>
+                        )}
+                      {o.revisitDate && (
+                        <span className="text-muted-foreground">
+                          Revisit {shortDate(o.revisitDate)}
+                        </span>
+                      )}
+                      <span className="ml-auto text-xs text-muted-foreground">
+                        {new Date(
+                          o.closedAt ?? o.stageChangedAt,
+                        ).toLocaleDateString("en-US")}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       )}
-
-      <section className="rounded-xl border bg-card">
-        <div className="flex flex-wrap gap-1 border-b p-2">
-          {CLOSED_STAGES.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setClosedTab(s.id)}
-              className={cn(
-                "rounded-full px-3 py-1 text-xs font-semibold",
-                closedTab === s.id
-                  ? "bg-brand text-brand-foreground"
-                  : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {s.label} ({opps.filter((o) => o.stage === s.id).length})
-            </button>
-          ))}
-        </div>
-        {closed.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            No {stageLabel(closedTab).toLowerCase()} deals yet.
-          </p>
-        ) : (
-          <ul className="divide-y">
-            {closed.map((o) => (
-              <li key={o.id}>
-                <button
-                  type="button"
-                  onClick={() => setEditing(o)}
-                  className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-left text-sm hover:bg-muted/50"
-                >
-                  <span className="font-semibold">{o.prospectName}</span>
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {o.projectNumber}
-                  </span>
-                  <span className="text-muted-foreground">{dealValue(o)}</span>
-                  {o.quoteNumbers.length > 0 && (
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {o.quoteNumbers.map((q) => `#${q}`).join(" ")}
-                    </span>
-                  )}
-                  <span className="text-muted-foreground">{o.hours} h</span>
-                  {o.stage === "lost" && (o.lostCategory || o.lostReason) && (
-                    <span className="text-muted-foreground">
-                      {[lostReasonLabel(o.lostCategory), o.lostReason]
-                        .filter(Boolean)
-                        .join(": ")}
-                    </span>
-                  )}
-                  {o.revisitDate && (
-                    <span className="text-muted-foreground">
-                      Revisit {shortDate(o.revisitDate)}
-                    </span>
-                  )}
-                  <span className="ml-auto text-xs text-muted-foreground">
-                    {new Date(
-                      o.closedAt ?? o.stageChangedAt,
-                    ).toLocaleDateString("en-US")}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       <DealDialog
         key={editing === "new" ? "new" : (editing?.id ?? "closed")}
@@ -542,11 +589,15 @@ export function PipelineBoard() {
       />
 
       <MoveDialog
-        key={pendingMove ? `${pendingMove.deal.id}:${pendingMove.stage}` : "none"}
+        key={
+          pendingMove ? `${pendingMove.deal.id}:${pendingMove.stage}` : "none"
+        }
         move={pendingMove}
         saving={move.isPending}
         onClose={() => setPendingMove(null)}
-        onConfirm={(body) => pendingMove && move.mutate({ id: pendingMove.deal.id, body })}
+        onConfirm={(body) =>
+          pendingMove && move.mutate({ id: pendingMove.deal.id, body })
+        }
       />
 
       <ImportDialog
@@ -678,21 +729,48 @@ function Card({
           </p>
         )}
       </button>
+      {o.stage === "contract_sent" && (
+        <p
+          className={cn(
+            "mt-1.5 text-[11px] font-semibold",
+            o.checklist.every((i) => i.done) ? "text-emerald-600" : "text-amber-600",
+          )}
+          title={o.checklist.filter((i) => !i.done).map((i) => i.label).join(", ") || "Ready for Won"}
+        >
+          Close checklist {o.checklist.filter((i) => i.done).length}/{o.checklist.length}
+        </p>
+      )}
       {o.lastActivity && (
-        <p className="mt-1.5 truncate text-[11px] text-muted-foreground" title={o.lastActivity.summary}>
+        <p
+          className="mt-1.5 truncate text-[11px] text-muted-foreground"
+          title={o.lastActivity.summary}
+        >
           Updated {whenLabel(o.lastActivity.at)}
-          {o.lastActivity.by ? ` by ${o.lastActivity.by.split(" ")[0]}` : ""}: {o.lastActivity.summary}
+          {o.lastActivity.by
+            ? ` by ${o.lastActivity.by.split(" ")[0]}`
+            : ""}: {o.lastActivity.summary}
         </p>
       )}
       {quote && (
         // Outside the card button: a link can't sit inside a button.
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2 py-1 text-[11px]">
           <span className="font-mono font-semibold">#{quote.quoteNumber}</span>
-          <span className={cn("rounded-full px-1.5 py-px font-semibold", quoteStatusTone(quote.status))}>
+          <span
+            className={cn(
+              "rounded-full px-1.5 py-px font-semibold",
+              quoteStatusTone(quote.status),
+            )}
+          >
             {quote.status}
           </span>
-          {quote.views > 0 && <span className="text-muted-foreground">{quote.views} views</span>}
-          {o.quotes.length > 1 && <span className="text-muted-foreground">+{o.quotes.length - 1} more</span>}
+          {quote.views > 0 && (
+            <span className="text-muted-foreground">{quote.views} views</span>
+          )}
+          {o.quotes.length > 1 && (
+            <span className="text-muted-foreground">
+              +{o.quotes.length - 1} more
+            </span>
+          )}
           {quote.url && (
             <a
               href={quote.url}
@@ -708,9 +786,16 @@ function Card({
       <div className="mt-2 flex items-start gap-1 border-t pt-2">
         <span
           className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
-          title={o.services.length ? `Service lines: ${o.services.join(", ")}` : "No service line set"}
+          title={
+            o.services.length
+              ? `Service lines: ${o.services.join(", ")}`
+              : "No service line set"
+          }
         >
-          <Layers className="size-3 shrink-0 text-muted-foreground" aria-label="Service lines" />
+          <Layers
+            className="size-3 shrink-0 text-muted-foreground"
+            aria-label="Service lines"
+          />
           {o.services.length ? (
             o.services.map((x) => (
               <span

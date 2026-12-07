@@ -104,7 +104,7 @@ export function ClientSetupPanel({ deal }: { deal: OpportunityView }) {
         </div>
       ) : !looking ? (
         <div className="flex flex-wrap items-center gap-3">
-          <span>Won: set up the client so onboarding can start.</span>
+          <span>Set up the client so onboarding can start (part of the close checklist).</span>
           <Button size="sm" variant="brand" onClick={() => setLooking(true)}>
             Set up client
           </Button>

@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { newBusinessOpportunities, timeLogs } from "@/lib/db/schema";
 import { opportunitySchema, pitchProjectNumber } from "@/lib/new-business";
-import { StageNoteRequired, updateOpportunity } from "@/lib/new-business/server";
+import { ChecklistIncomplete, StageNoteRequired, updateOpportunity } from "@/lib/new-business/server";
 import { INTERNAL_CLIENT_CODE } from "@/lib/time-logs/catalog";
 import {
   NEW_BUSINESS_FORBIDDEN as FORBIDDEN,
@@ -37,9 +37,9 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const note = typeof body.stageNote === "string" ? body.stageNote.slice(0, 2000) : null;
   let row;
   try {
-    row = await updateOpportunity(id, set, session.user.id, { note, requireNote: true });
+    row = await updateOpportunity(id, set, session.user.id, { note, requireNote: true, enforceChecklist: true });
   } catch (err) {
-    if (err instanceof StageNoteRequired)
+    if (err instanceof StageNoteRequired || err instanceof ChecklistIncomplete)
       return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;
   }

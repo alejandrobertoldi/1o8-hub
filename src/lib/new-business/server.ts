@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  clientOnboardingSteps,
   newBusinessActivity,
   newBusinessOpportunities,
   newBusinessStageHistory,
@@ -13,6 +14,11 @@ import { INTERNAL_CLIENT_CODE } from "@/lib/time-logs/catalog";
 import {
   activitySummary,
   changedFields,
+  checklistMissing,
+  closeChecklist,
+  MANUAL_CHECKLIST_KEYS,
+  type CloseChecklist,
+  type ManualChecklistKey,
   dealProbability,
   firstYearValue,
   isClosedStage,
@@ -28,6 +34,7 @@ import {
   type ValueSource,
 } from ".";
 import { quotesByDeal } from "./quotes-server";
+import { isStepSatisfied } from "@/lib/onboarding/steps";
 
 const num = (v: string | null) => (v == null ? null : Number(v));
 const money = (v: number | null | undefined) => (v == null ? null : String(v));
@@ -54,6 +61,8 @@ export function toView(
     people: number;
     quotes: QuoteSummary[];
     lastActivity?: OpportunityView["lastActivity"];
+    /** Onboarding steps done for the deal's client. */
+    stepsDone?: ReadonlySet<string>;
   },
 ): OpportunityView {
   const legacy =
@@ -127,7 +136,33 @@ export function toView(
     people: extra.people,
     quotes: extra.quotes,
     lastActivity: extra.lastActivity ?? null,
+    checklist: closeChecklist(
+      { clientIdCode: o.clientIdCode, closeChecklist: o.closeChecklist as CloseChecklist },
+      extra.stepsDone ?? new Set(),
+    ),
   };
+}
+
+/** Completed onboarding steps per client code (upper-cased). */
+async function onboardingDone(codes: string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (!codes.length) return out;
+  const rows = await db
+    .select({ code: clientOnboardingSteps.clientIdCode, key: clientOnboardingSteps.stepKey, status: clientOnboardingSteps.status })
+    .from(clientOnboardingSteps)
+    .where(inArray(sql`upper(${clientOnboardingSteps.clientIdCode})`, codes.map((c) => c.toUpperCase())));
+  for (const r of rows) {
+    if (!isStepSatisfied({ key: r.key, status: r.status })) continue;
+    const k = r.code.toUpperCase();
+    out.set(k, (out.get(k) ?? new Set()).add(r.key));
+  }
+  return out;
+}
+
+/** The deal's close checklist as it stands now. */
+export async function checklistFor(o: Pick<NewBusinessOpportunity, "clientIdCode" | "closeChecklist">) {
+  const done = o.clientIdCode ? (await onboardingDone([o.clientIdCode])).get(o.clientIdCode.toUpperCase()) : undefined;
+  return closeChecklist({ clientIdCode: o.clientIdCode, closeChecklist: o.closeChecklist as CloseChecklist }, done ?? new Set());
 }
 
 /** Every opportunity, newest first, with its owner, its quotes and the hours logged to its pitch number. */
@@ -160,6 +195,9 @@ export async function listOpportunities(): Promise<OpportunityView[]> {
     latestActivity(),
   ]);
   const byNumber = new Map(hours.map((h) => [h.projectNumber, h]));
+  const steps = await onboardingDone([
+    ...new Set(rows.map((r) => r.o.clientIdCode).filter((c): c is string => !!c)),
+  ]).catch(() => new Map<string, Set<string>>());
   return rows.map(({ o, ownerName, ownerEmail }) => {
     const h = byNumber.get(pitchProjectNumber(o.seq));
     return toView(o, {
@@ -168,6 +206,7 @@ export async function listOpportunities(): Promise<OpportunityView[]> {
       people: h?.people ?? 0,
       quotes: quotes.get(o.id) ?? [],
       lastActivity: latest.get(o.id) ?? null,
+      stepsDone: o.clientIdCode ? steps.get(o.clientIdCode.toUpperCase()) : undefined,
     });
   });
 }
@@ -223,6 +262,8 @@ export async function createOpportunity(
 
 /** A stage move without the note saying what happened and why. */
 export class StageNoteRequired extends Error {}
+/** A move to Won while the contract or onboarding checklist is unfinished. */
+export class ChecklistIncomplete extends Error {}
 
 /** Edits any subset of fields; a stage change is stamped and added to the history. */
 export async function updateOpportunity(
@@ -230,7 +271,8 @@ export async function updateOpportunity(
   set: Partial<OpportunityValues>,
   actorId: string | null,
   /** note: what happened and why the stage moved; required (when asked) on a move. */
-  opts: { note?: string | null; requireNote?: boolean } = {},
+  /** enforceChecklist: Won needs the close checklist done (people moving deals; not imports). */
+  opts: { note?: string | null; requireNote?: boolean; enforceChecklist?: boolean } = {},
 ) {
   return db.transaction(async (tx) => {
     const [current] = await tx
@@ -245,6 +287,13 @@ export async function updateOpportunity(
     const note = opts.note?.trim() || null;
     if (stageChanged && opts.requireNote && !note)
       throw new StageNoteRequired("Say what happened and why the deal moves.");
+    if (stageChanged && set.stage === "won" && opts.enforceChecklist) {
+      const missing = checklistMissing(
+        await checklistFor({ clientIdCode: set.clientIdCode !== undefined ? set.clientIdCode : current.clientIdCode, closeChecklist: current.closeChecklist }),
+      );
+      if (missing.length)
+        throw new ChecklistIncomplete(`Finish the checklist before Won: ${missing.map((m) => m.label).join(", ")}.`);
+    }
     const changes: ActivityChange[] = changedFields(
       current as unknown as Record<string, unknown>,
       set as Record<string, unknown>,
@@ -412,4 +461,52 @@ export async function listActivity(opportunityId: string) {
     changes: r.changes as ActivityChange[],
     summary: activitySummary({ ...r, changes: r.changes as ActivityChange[] }),
   }));
+}
+
+/**
+ * Ticks (or unticks) a hand-ticked checklist item and logs it. "Not needed"
+ * covers both contract items: the accepted quote is the agreement.
+ */
+export async function setChecklistItem(id: string, key: ManualChecklistKey, done: boolean, actorId: string | null) {
+  if (!MANUAL_CHECKLIST_KEYS.includes(key)) return null;
+  const [current] = await db.select().from(newBusinessOpportunities).where(eq(newBusinessOpportunities.id, id)).limit(1);
+  if (!current) return null;
+  const now = new Date();
+  const list = { ...((current.closeChecklist as CloseChecklist) ?? {}) };
+  list[key] = done ? { at: now.toISOString(), by: actorId } : null;
+  const labels: Record<ManualChecklistKey, string> = {
+    contractSent: "Contract sent",
+    contractSigned: "Contract signed",
+    contractNotNeeded: "No separate contract (quote accepted)",
+  };
+  await db.update(newBusinessOpportunities).set({ closeChecklist: list, updatedAt: now }).where(eq(newBusinessOpportunities.id, id));
+  await db.insert(newBusinessActivity).values({
+    opportunityId: id,
+    at: now,
+    by: actorId,
+    kind: "edit",
+    changes: [{ field: `checklist.${key}`, label: labels[key], from: done ? "not done" : "done", to: done ? "done" : "not done" }],
+  });
+  return checklistFor({ clientIdCode: current.clientIdCode, closeChecklist: list });
+}
+
+/**
+ * The move a Quotient event makes on the linked deal by itself (sent →
+ * Proposal sent, accepted → Contract sent), logged as done by Quotient.
+ */
+export async function autoMoveFromQuote(dealId: string, event: string | null, quoteNumber: string) {
+  const { autoStage } = await import("./quotient");
+  const [deal] = await db
+    .select({ stage: newBusinessOpportunities.stage })
+    .from(newBusinessOpportunities)
+    .where(eq(newBusinessOpportunities.id, dealId))
+    .limit(1);
+  if (!deal) return null;
+  const to = autoStage(event, normalizeStage(deal.stage));
+  if (!to) return null;
+  const what = to === "contract_sent" ? "accepted" : "sent";
+  await updateOpportunity(dealId, { stage: to }, null, {
+    note: `Automatic (Quotient): quote #${quoteNumber} ${what}.${to === "contract_sent" ? " Send the contract and finish the onboarding checklist before Won." : ""}`,
+  });
+  return to;
 }

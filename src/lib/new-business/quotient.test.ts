@@ -158,7 +158,10 @@ describe("status and suggestions", () => {
     ).toBe("Accepted");
   });
   it("suggests the next stage from the event", () => {
-    expect(suggestedStage("quote_accepted", "proposal_sent")).toBe("won");
+    expect(suggestedStage("quote_accepted", "proposal_sent")).toBe("contract_sent");
+    expect(suggestedStage("quote_accepted", "contract_sent")).toBeNull();
+    expect(suggestedStage("quote_accepted", "lost")).toBe("contract_sent");
+    expect(suggestedStage("quote_declined", "proposal_sent")).toBe("lost");
     expect(suggestedStage("quote_sent", "capability_meet")).toBe(
       "proposal_sent",
     );

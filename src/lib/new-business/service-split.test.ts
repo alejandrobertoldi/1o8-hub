@@ -53,3 +53,33 @@ describe("changedFields / activitySummary", () => {
     expect(activitySummary({ kind: "stage", fromStage: "lead", toStage: "discovery", note: "Call went well", changes: [] })).toMatch(/→ .*: Call went well$/);
   });
 });
+
+import { closeChecklist, checklistMissing } from ".";
+import { autoStage } from "./quotient";
+
+describe("closeChecklist", () => {
+  it("needs the contract, the client and its first onboarding steps", () => {
+    const items = closeChecklist({ clientIdCode: null, closeChecklist: {} }, new Set());
+    expect(checklistMissing(items).map((i) => i.key)).toEqual([
+      "contractSent", "contractSigned", "client", "assign_team", "setup_asana", "drive_folders",
+    ]);
+  });
+  it("'not needed' covers the contract; onboarding steps count once the client exists", () => {
+    const at = { at: "2026-12-07T00:00:00Z", by: null };
+    const items = closeChecklist(
+      { clientIdCode: "ACM", closeChecklist: { contractNotNeeded: at } },
+      new Set(["assign_team", "setup_asana", "drive_folders"]),
+    );
+    expect(checklistMissing(items)).toEqual([]);
+  });
+});
+
+describe("autoStage", () => {
+  it("moves on sent and accepted, never backwards", () => {
+    expect(autoStage("quote_sent", "discovery")).toBe("proposal_sent");
+    expect(autoStage("quote_sent", "contract_sent")).toBeNull();
+    expect(autoStage("quote_accepted", "proposal_sent")).toBe("contract_sent");
+    expect(autoStage("quote_accepted", "won")).toBeNull();
+    expect(autoStage("quote_declined", "proposal_sent")).toBeNull();
+  });
+});
