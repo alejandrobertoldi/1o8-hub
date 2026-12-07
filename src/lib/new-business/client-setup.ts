@@ -89,3 +89,37 @@ export function clientPrefill(
   const services = [...new Set(deal.services.flatMap((s) => SERVICE_MAP[s] ?? ((AAC_SERVICES as readonly string[]).includes(s) ? [s] : [])))];
   return { clientName: deal.prospectName, fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v)), services };
 }
+
+/** 1o8's own client code: never suggested as the client of a quote (internal quotes say "1o8"). */
+const INTERNAL_CODE = "1O8";
+
+/**
+ * The existing client a Quotient quote is most likely for: by contact email,
+ * then email domain, then company name, then a client name inside the quote
+ * title ("All in Meals 1 Day Shoot"). One clear answer or null.
+ */
+export function quoteClientMatch(
+  q: { companyName: string | null; forName: string | null; contactEmail: string | null; title: string | null },
+  clients: ClientRow[],
+): ClientMatch | null {
+  const pool = clients.filter((c) => c.clientIdCode.toUpperCase() !== INTERNAL_CODE);
+  const one = (ms: ClientMatch[]) => (ms.length === 1 ? ms[0] : null);
+  const byContact = matchClients({ prospectName: "", website: null, contactEmail: q.contactEmail, otherEmails: [] }, pool);
+  const hit = one(byContact.filter((m) => m.reason === "email")) ?? one(byContact.filter((m) => m.reason === "domain"));
+  if (hit) return hit;
+  for (const name of [q.companyName, q.forName, q.title]) {
+    if (!name) continue;
+    const m = one(matchClients({ prospectName: name, website: null, contactEmail: null, otherEmails: [] }, pool));
+    if (m) return m;
+  }
+  return null;
+}
+
+/** The client's current scope: its most recently accepted quote that isn't declined. */
+export function currentScope<T extends { acceptedAt: string | null; status: string | null }>(quotes: T[]): T | null {
+  return (
+    quotes
+      .filter((q) => q.acceptedAt && q.status !== "Declined")
+      .sort((a, b) => b.acceptedAt!.localeCompare(a.acceptedAt!))[0] ?? null
+  );
+}

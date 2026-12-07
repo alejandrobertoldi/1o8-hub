@@ -13,12 +13,19 @@ type Unlinked = QuoteSummary & {
   contactName: string | null;
   contactEmail: string | null;
   companyName: string | null;
-  sentAt: string | null;
   /** Open, or accepted / declined in the last two weeks; the rest wait under "Show". */
   needsLinking: boolean;
+  /** An existing client the quote looks like (renewal, new scope). */
+  clientSuggestion: { clientIdCode: string; clientName: string | null; reason: string } | null;
 };
 
-/** Quotient quotes the hub couldn't place: pick the deal, or set them aside (other units, tests). */
+type ClientOption = { clientIdCode: string; clientName: string };
+
+/**
+ * Quotient quotes the hub couldn't place: pick the deal, file them under an
+ * existing client (a renewal or new scope shows on the client's page), or set
+ * them aside (other units, tests).
+ */
 export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
   const qc = useQueryClient();
   const { data } = useQuery<{ quotes: Unlinked[]; webhookConfigured: boolean }>(
@@ -31,8 +38,20 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
       },
     },
   );
+  const { data: clients = [] } = useQuery<ClientOption[]>({
+    queryKey: ["clients-list"],
+    queryFn: async () => {
+      const res = await fetch("/api/clients/list");
+      if (!res.ok) throw new Error("Could not load clients");
+      return res.json();
+    },
+    staleTime: 10 * 60_000,
+  });
+  // "deal:<id>" or "client:<code>"; a suggested client is picked until someone chooses.
   const [choice, setChoice] = useState<Record<string, string>>({});
   const [showRest, setShowRest] = useState(false);
+  const picked = (q: Unlinked) =>
+    choice[q.id] ?? (q.clientSuggestion ? `client:${q.clientSuggestion.clientIdCode}` : "");
   const patch = useMutation({
     mutationFn: async ({ id, body }: { id: string; body: object }) => {
       const res = await fetch(`/api/new-business/quotes/${id}`, {
@@ -64,8 +83,9 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
         <h2 className="text-sm font-bold">Quotes to link ({quotes.length})</h2>
         <span className="text-xs text-muted-foreground">
           Open Quotient quotes the hub couldn&apos;t match to a deal, plus ones
-          accepted or declined in the last two weeks. Quotes for Heart Creative,
-          Market Foundry or work for existing clients: set them aside.
+          accepted or declined in the last two weeks. Link new business to its
+          deal and work for an existing client to that client; mark Heart
+          Creative, Market Foundry and tests &ldquo;Not a 1O8 deal&rdquo;.
         </span>
       </header>
       {!quotes.length && (
@@ -105,28 +125,46 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
                 <ExternalLink className="size-3.5" />
               </a>
             )}
+            {q.clientSuggestion && (
+              <span
+                className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-700 dark:text-sky-400"
+                title={`Matched by ${q.clientSuggestion.reason}`}
+              >
+                Looks like client {q.clientSuggestion.clientIdCode}
+              </span>
+            )}
             <select
-              aria-label={`Deal for quote ${q.quoteNumber}`}
-              value={choice[q.id] ?? ""}
+              aria-label={`Deal or client for quote ${q.quoteNumber}`}
+              value={picked(q)}
               onChange={(e) =>
                 setChoice((c) => ({ ...c, [q.id]: e.target.value }))
               }
-              className="h-8 max-w-[14rem] rounded-md border border-field-border bg-field-bg px-2 text-xs text-field-text"
+              className="h-8 max-w-[16rem] rounded-md border border-field-border bg-field-bg px-2 text-xs text-field-text"
             >
-              <option value="">Choose the deal…</option>
-              {sorted.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.prospectName}
-                </option>
-              ))}
+              <option value="">Choose a deal or client…</option>
+              <optgroup label="Deals (new business)">
+                {sorted.map((d) => (
+                  <option key={d.id} value={`deal:${d.id}`}>
+                    {d.prospectName}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Existing clients (renewal, new scope)">
+                {clients.map((c) => (
+                  <option key={c.clientIdCode} value={`client:${c.clientIdCode}`}>
+                    {c.clientIdCode} · {c.clientName}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <Button
               size="sm"
               variant="outline"
-              disabled={!choice[q.id] || patch.isPending}
-              onClick={() =>
-                patch.mutate({ id: q.id, body: { dealId: choice[q.id] } })
-              }
+              disabled={!picked(q) || patch.isPending}
+              onClick={() => {
+                const [kind, value] = [picked(q).slice(0, picked(q).indexOf(":")), picked(q).slice(picked(q).indexOf(":") + 1)];
+                patch.mutate({ id: q.id, body: kind === "deal" ? { dealId: value } : { clientIdCode: value } });
+              }}
             >
               Link
             </Button>
@@ -151,7 +189,7 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
         >
           {showRest
             ? "Hide older quotes"
-            : `Show ${rest.length} older quotes (expired, or accepted / declined over two weeks ago — mostly work for existing clients)`}
+            : `Show ${rest.length} older quotes (expired, or accepted / declined over two weeks ago — mostly work for existing clients: link them to the client)`}
         </button>
       )}
     </section>

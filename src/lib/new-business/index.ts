@@ -366,6 +366,9 @@ export type QuoteSummary = {
   views: number;
   lastEvent: string | null;
   lastEventAt: string | null;
+  sentAt: string | null;
+  acceptedAt: string | null;
+  validUntil: string | null;
 };
 
 /** The deal's probability: its override, else its stage's. */

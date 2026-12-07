@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  aac,
   newBusinessOpportunities,
   newBusinessQuoteEvents,
   newBusinessQuotes,
@@ -20,6 +21,7 @@ import {
   type ParsedQuote,
   type QuotientPayload,
 } from "./quotient";
+import { currentScope, quoteClientMatch, type ClientRow } from "./client-setup";
 
 const num = (v: string | null) => (v == null ? null : Number(v));
 const money = (v: number | null) => (v == null ? null : String(v));
@@ -37,6 +39,9 @@ export function quoteSummary(q: NewBusinessQuote): QuoteSummary {
     views: q.views,
     lastEvent: q.lastEvent,
     lastEventAt: q.lastEventAt?.toISOString() ?? null,
+    sentAt: q.sentAt?.toISOString() ?? null,
+    acceptedAt: q.acceptedAt?.toISOString() ?? null,
+    validUntil: q.validUntil,
   };
 }
 
@@ -63,16 +68,20 @@ export async function quotesByDeal(): Promise<Map<string, QuoteSummary[]>> {
 /** Quotes nobody has linked or set aside yet ("Quotes to link"). */
 export async function unlinkedQuotes() {
   try {
-    const rows = await db
-      .select()
-      .from(newBusinessQuotes)
-      .where(
-        and(
-          isNull(newBusinessQuotes.opportunityId),
-          eq(newBusinessQuotes.ignored, false),
-        ),
-      )
-      .orderBy(desc(sql`${newBusinessQuotes.quoteNumber}::int`));
+    const [rows, clients] = await Promise.all([
+      db
+        .select()
+        .from(newBusinessQuotes)
+        .where(
+          and(
+            isNull(newBusinessQuotes.opportunityId),
+            isNull(newBusinessQuotes.clientIdCode),
+            eq(newBusinessQuotes.ignored, false),
+          ),
+        )
+        .orderBy(desc(sql`${newBusinessQuotes.quoteNumber}::int`)),
+      clientRows(),
+    ]);
     return rows.map((q) => ({
       ...quoteSummary(q),
       needsLinking: needsLinking({
@@ -84,12 +93,66 @@ export async function unlinkedQuotes() {
       contactName: q.contactName,
       contactEmail: q.contactEmail,
       companyName: q.companyName,
-      sentAt: q.sentAt?.toISOString() ?? null,
+      // An existing client this quote looks like (a renewal, new scope): offered, never linked by itself.
+      clientSuggestion: quoteClientMatch(q, clients),
     }));
   } catch (err) {
     console.error("[new-business] unlinked quotes", err);
     return [];
   }
+}
+
+/** AAC clients, for matching quotes to them. */
+async function clientRows(): Promise<ClientRow[]> {
+  const rows = await db
+    .select({ clientIdCode: aac.clientIdCode, clientName: aac.clientName, clientStatus: aac.clientStatus, rawData: aac.rawData })
+    .from(aac);
+  return rows.map((r) => ({ ...r, rawData: (r.rawData ?? {}) as Record<string, unknown> }));
+}
+
+/** Links a quote to an existing client (or unlinks it with null). It leaves "Quotes to link". */
+export async function linkQuoteToClient(quoteId: string, clientIdCode: string | null) {
+  const [q] = await db
+    .update(newBusinessQuotes)
+    .set({ clientIdCode, ignored: false, updatedAt: new Date() })
+    .where(eq(newBusinessQuotes.id, quoteId))
+    .returning();
+  return q ?? null;
+}
+
+/** Whether a client code exists in the AAC table. */
+export async function clientExists(clientIdCode: string) {
+  const [r] = await db.select({ c: aac.clientIdCode }).from(aac).where(eq(aac.clientIdCode, clientIdCode)).limit(1);
+  return !!r;
+}
+
+/**
+ * A client's Quotient quotes: linked to it directly, or to its won deal.
+ * Newest quote number first; `current` marks the latest accepted one.
+ */
+export async function clientQuotes(clientIdCode: string) {
+  const deals = await db
+    .select({ id: newBusinessOpportunities.id })
+    .from(newBusinessOpportunities)
+    .where(eq(newBusinessOpportunities.clientIdCode, clientIdCode));
+  const rows = await db
+    .select()
+    .from(newBusinessQuotes)
+    .where(
+      deals.length
+        ? or(eq(newBusinessQuotes.clientIdCode, clientIdCode), inArray(newBusinessQuotes.opportunityId, deals.map((d) => d.id)))
+        : eq(newBusinessQuotes.clientIdCode, clientIdCode),
+    )
+    .orderBy(desc(sql`${newBusinessQuotes.quoteNumber}::int`));
+  const quotes = rows.map((q) => ({ ...quoteSummary(q), via: q.clientIdCode === clientIdCode ? ("client" as const) : ("deal" as const) }));
+  const current = currentScope(quotes);
+  return quotes.map((q) => ({ ...q, current: q.id === current?.id }));
+}
+
+/** Finds a quote by its Quotient number (for linking from the client page). */
+export async function quoteByNumber(quoteNumber: string) {
+  const [q] = await db.select().from(newBusinessQuotes).where(eq(newBusinessQuotes.quoteNumber, quoteNumber)).limit(1);
+  return q ?? null;
 }
 
 export async function quoteEvents(quoteIds: string[]) {
@@ -215,7 +278,8 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
   });
 
   let dealId = row.opportunityId;
-  if (!dealId && !row.ignored) {
+  // A quote already filed under an existing client stays there.
+  if (!dealId && !row.ignored && !row.clientIdCode) {
     const m = matchQuote(q, await matchableDeals());
     if (m) {
       dealId = m.deal.id;
@@ -245,7 +309,7 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
 export async function linkQuote(quoteId: string, dealId: string | null) {
   const [q] = await db
     .update(newBusinessQuotes)
-    .set({ opportunityId: dealId, ignored: false, updatedAt: new Date() })
+    .set({ opportunityId: dealId, ...(dealId ? { clientIdCode: null } : {}), ignored: false, updatedAt: new Date() })
     .where(eq(newBusinessQuotes.id, quoteId))
     .returning();
   if (q && dealId)

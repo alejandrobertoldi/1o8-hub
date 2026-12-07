@@ -5,6 +5,7 @@ import { AlertTriangle, ExternalLink, Figma, LayoutGrid, NotebookPen, Presentati
 import { AAC_SERVICES, SOW_TONE_CLASSES, clientServices, sowStatus, type SowStatus } from "@/lib/clients/sow";
 import { cn } from "@/lib/utils";
 import { EditableCell } from "./editable-cell";
+import { ClientQuotes } from "./client-quotes";
 import { KpiDataSources, MainKpis } from "./main-kpis";
 
 type Props = {
@@ -181,6 +182,8 @@ export function ContractSection({ clientIdCode, rawData, readOnly, onSave }: Pro
           </div>
         </div>
       </div>
+
+      <ClientQuotes clientIdCode={clientIdCode} sowUrl={v("SOWURL")} readOnly={readOnly} onSave={onSave} />
     </div>
   );
 }

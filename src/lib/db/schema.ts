@@ -5129,12 +5129,14 @@ export const newBusinessQuotes = pgTable(
     // webhook | export | manual
     origin: varchar("origin", { length: 20 }).notNull().default("webhook"),
     opportunityId: uuid("opportunity_id").references(() => newBusinessOpportunities.id, { onDelete: "set null" }),
+    // An existing client's quote (a renewal, a new scope): AAC client code, not a deal.
+    clientIdCode: varchar("client_id_code", { length: 50 }),
     ignored: boolean("ignored").notNull().default(false),
     raw: jsonb("raw"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("idx_new_business_quotes_opp").on(t.opportunityId)],
+  (t) => [index("idx_new_business_quotes_opp").on(t.opportunityId), index("idx_new_business_quotes_client").on(t.clientIdCode)],
 );
 export type NewBusinessQuote = typeof newBusinessQuotes.$inferSelect;
 
