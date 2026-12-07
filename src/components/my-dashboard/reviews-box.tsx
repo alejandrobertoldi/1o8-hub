@@ -28,8 +28,8 @@ export function ReviewsBox({ reviews, asanaUrl }: { reviews: Section<ReviewItem[
               <span className="min-w-0 flex-1 truncate">{r.clientName} — {r.periodLabel} monthly report</span>
               <span className="rounded border px-1.5 font-mono text-[11px]">{r.clientIdCode}</span>
               <span className="rounded bg-brand-solid px-1.5 text-[11px] text-white">{r.stageLabel}</span>
-              <span className={`w-20 text-right text-xs tabular-nums ${r.waitingDays >= 3 ? "text-brand-red" : "text-muted-foreground"}`}>
-                {r.waitingDays === 0 ? "today" : `${r.waitingDays}d waiting`}
+              <span className={`w-20 text-right text-xs tabular-nums ${!r.note && r.waitingDays >= 3 ? "text-brand-red" : "text-muted-foreground"}`}>
+                {r.note ?? (r.waitingDays === 0 ? "today" : `${r.waitingDays}d waiting`)}
               </span>
             </a>
           </li>

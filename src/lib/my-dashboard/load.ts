@@ -234,7 +234,31 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
           const c = clientByCode.get(f.clientIdCode);
           return c ? [{ clientIdCode: f.clientIdCode, period: f.period, clientName: c.clientName, rawData: c.rawData }] : [];
         }), today);
-        return [...waiting, ...failed];
+        // 1o8 client reports (the /reports/monthly flow): waiting on me to review or send, or to generate.
+        const nameOf = (code: string) => clientByCode.get(code)?.clientName ?? code;
+        const todayMs = Date.parse(`${today}T00:00:00Z`);
+        const clientWaiting: ReviewItem[] = (clientReportRows.data ?? []).map((r) => ({
+          id: r.id,
+          clientIdCode: r.code,
+          clientName: nameOf(r.code),
+          period: r.period,
+          periodLabel: periodLabel(r.period),
+          stageLabel: r.status === "approved" ? "Ready to send" : STATUS_LABEL[r.status],
+          waitingDays: r.updatedAt ? Math.max(0, Math.ceil((todayMs - new Date(r.updatedAt).getTime()) / 86_400_000)) : 0,
+          url: `/reports/monthly/${encodeURIComponent(r.code)}/${r.period}`,
+        }));
+        const clientToGenerate: ReviewItem[] = (toGenerateRows.data ?? []).map((r) => ({
+          id: `generate-${r.code}-${r.period}`,
+          clientIdCode: r.code,
+          clientName: r.name,
+          period: r.period,
+          periodLabel: periodLabel(r.period),
+          stageLabel: "Not generated",
+          waitingDays: 0,
+          note: `Due ${new Date(`${reportDueOn(r.period)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`,
+          url: "/reports/monthly",
+        }));
+        return [...clientWaiting, ...clientToGenerate, ...waiting, ...failed];
       });
 
   return {

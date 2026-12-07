@@ -195,7 +195,7 @@ export async function applyAction(row: ClientReportRow, action: FlowAction, note
  */
 export async function reportsWaitingOn(userId: string) {
   const rows = await db
-    .select({ id: clientReports.id, code: clientReports.clientIdCode, period: clientReports.period, status: clientReports.status })
+    .select({ id: clientReports.id, code: clientReports.clientIdCode, period: clientReports.period, status: clientReports.status, updatedAt: clientReports.updatedAt })
     .from(clientReports)
     // Approved reports wait on the AM to send them to the client.
     .where(inArray(clientReports.status, ["draft", "am_review", "es_review", "approved"]));

@@ -53,6 +53,8 @@ export interface ReviewItem {
   periodLabel: string;
   stageLabel: string;
   waitingDays: number;
+  /** Shown instead of the waiting time, e.g. "Due Dec 10" for a report not generated yet. */
+  note?: string;
   url: string;
 }
 
