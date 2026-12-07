@@ -8,7 +8,7 @@ import type { Totals } from "@/lib/kpi/values";
 import { buildClientReport, type MonthData } from "./build";
 import { periodRange, trailingPeriods } from "./period";
 import type { ClientReportData } from "./types";
-import { holdersFor, isReportStatus } from "./flow";
+import { holdersFor, isReportStatus, teamIsEmpty } from "./flow";
 import { teamsByCode } from "./flow-server";
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
@@ -132,6 +132,8 @@ export type ReportListRow = {
   /** Who the report waits on (names), and whether that's the person asking. */
   waitingOn: string[];
   mine: boolean;
+  /** No PM, AM or ES set on the client: nobody is asked to write or review it. */
+  noTeam: boolean;
 };
 
 /** Every active client with its data sources for the month and its report, if any. */
@@ -169,6 +171,7 @@ export async function listReports(period: string, userId: string | null = null):
         report: r ? { status: r.status, generatedAt: r.generatedAt.toISOString(), dataThrough: r.dataThrough } : null,
         waitingOn: holders?.people.map((p) => p.name) ?? [],
         mine: !!userId && !!holders?.people.some((p) => p.userIds.includes(userId)),
+        noTeam: teamIsEmpty(team),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

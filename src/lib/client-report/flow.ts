@@ -146,3 +146,16 @@ export const EVENT_LABEL: Record<string, string> = {
   send_back: "Sent it back",
   reopen: "Reopened it",
 };
+
+/** Day of the following month a report should be sent to the client by. */
+export const REPORT_DUE_DAY = 10;
+
+/** The date ("YYYY-MM-DD") a month's report should be done by: the 10th of the next month. */
+export function reportDueOn(period: string): string {
+  const [y, m] = period.split("-").map(Number);
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  return `${next}-${String(REPORT_DUE_DAY).padStart(2, "0")}`;
+}
+
+/** No PM, AM or ES on the client: nobody is asked to write or review its report. */
+export const teamIsEmpty = (team: FlowTeam | undefined) => !team || (!team.pm.length && !team.am.length && !team.es.length);

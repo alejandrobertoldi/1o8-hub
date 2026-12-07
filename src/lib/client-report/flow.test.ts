@@ -80,3 +80,16 @@ describe("actionsFor", () => {
     expect(actionsFor("sent", full)).toEqual([]);
   });
 });
+
+import { reportDueOn, teamIsEmpty } from "./flow";
+
+describe("reportDueOn / teamIsEmpty", () => {
+  it("is the 10th of the next month, across the year end", () => {
+    expect(reportDueOn("2026-11")).toBe("2026-12-10");
+    expect(reportDueOn("2026-12")).toBe("2027-01-10");
+  });
+  it("flags a client with nobody on the report team", () => {
+    expect(teamIsEmpty({ pm: [], am: [], es: [] })).toBe(true);
+    expect(teamIsEmpty({ pm: [], am: [{ name: "A", userIds: [], email: null }], es: [] })).toBe(false);
+  });
+});

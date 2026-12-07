@@ -6,9 +6,9 @@ import { recentWeekRanges } from "@/lib/iso-week";
 import { getStepDef, isStepSatisfied } from "@/lib/onboarding/steps";
 import { hasAsanaToken } from "@/lib/onboarding/create-asana-project";
 import { isHubStaff } from "@/lib/roles";
-import { reportsWaitingOn as clientReportsWaitingOn } from "@/lib/client-report/flow-server";
-import { STATUS_LABEL } from "@/lib/client-report/flow";
-import { periodLabel } from "@/lib/client-report/period";
+import { reportsToGenerate, reportsWaitingOn as clientReportsWaitingOn } from "@/lib/client-report/flow-server";
+import { reportDueOn, STATUS_LABEL } from "@/lib/client-report/flow";
+import { lastCompletedPeriod, periodLabel } from "@/lib/client-report/period";
 import { dueStrip, groupTasks } from "./group-tasks";
 import { accountsForUser } from "./my-accounts";
 import { assigneeKey } from "@/lib/readiness/match";
@@ -66,7 +66,7 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
   const week = recentWeekRanges(new Date(`${today}T12:00:00Z`), 2)[1];
 
   // All independent reads start together; each keeps its own section() isolation.
-  const [syncState, asanaRows, stepRows, activeAac, summary, staff, reportRows, failureRows, linkRows, clientReportRows] = await Promise.all([
+  const [syncState, asanaRows, stepRows, activeAac, summary, staff, reportRows, failureRows, linkRows, clientReportRows, toGenerateRows] = await Promise.all([
     section(async () => (await db.select().from(asanaSyncState).where(eq(asanaSyncState.id, 1)).limit(1))[0] ?? null),
     section(() => db.select().from(asanaTasks)
       .where(and(eq(asanaTasks.completed, false), inArray(sql`lower(${asanaTasks.assigneeEmail})`, asanaEmails)))),
@@ -94,6 +94,8 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
     section(() => db.select().from(monthlyReportAsanaLinks).orderBy(desc(monthlyReportAsanaLinks.period)).limit(1)),
     // 1o8 client monthly reports waiting on this person's review. Own section: the box must load without it.
     section(() => clientReportsWaitingOn(person.id)),
+    // Last month's reports nobody has generated yet, for the person who writes them first.
+    section(() => reportsToGenerate(person.id, lastCompletedPeriod(today))),
   ]);
   const link = linkRows.data?.[0] ?? null;
   const email = person.email.toLowerCase();
@@ -118,10 +120,20 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
               source: "hub" as const,
               title: r.status === "approved" ? `Send the ${periodLabel(r.period)} report` : `Review the ${periodLabel(r.period)} report`,
               clientIdCode: r.code,
-              dueOn: null,
+              dueOn: reportDueOn(r.period),
               status: STATUS_LABEL[r.status],
               priority: null,
               url: `/reports/monthly/${encodeURIComponent(r.code)}/${r.period}`,
+            })),
+            ...(toGenerateRows.data ?? []).map((r) => ({
+              id: `generate-${r.code}-${r.period}`,
+              source: "hub" as const,
+              title: `Generate the ${periodLabel(r.period)} report`,
+              clientIdCode: r.code,
+              dueOn: reportDueOn(r.period),
+              status: "Not generated",
+              priority: null,
+              url: "/reports/monthly",
             })),
         ];
       });

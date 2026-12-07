@@ -151,7 +151,17 @@ export default function MonthlyReportsPage() {
                     <div className="font-semibold">{r.name}</div>
                     <div className="font-mono text-[11px] text-muted-foreground">{r.code}</div>
                   </td>
-                  <td className="px-4 py-2.5 text-muted-foreground">{r.accountManager ?? "—"}</td>
+                  <td className="px-4 py-2.5 text-muted-foreground">
+                    {r.accountManager ?? "—"}
+                    {r.noTeam && (
+                      <div
+                        className="mt-0.5 text-[11px] font-semibold text-amber-600"
+                        title="Set the PM, AM or ES on the client's team so someone is asked to write and review its report"
+                      >
+                        No PM / AM / ES: nobody is asked
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-2.5">
                     <div className="flex flex-wrap gap-1">
                       {r.sources.map((s) => (

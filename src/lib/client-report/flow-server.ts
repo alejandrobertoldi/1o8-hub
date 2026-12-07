@@ -197,7 +197,8 @@ export async function reportsWaitingOn(userId: string) {
   const rows = await db
     .select({ id: clientReports.id, code: clientReports.clientIdCode, period: clientReports.period, status: clientReports.status })
     .from(clientReports)
-    .where(inArray(clientReports.status, ["draft", "am_review", "es_review"]));
+    // Approved reports wait on the AM to send them to the client.
+    .where(inArray(clientReports.status, ["draft", "am_review", "es_review", "approved"]));
   if (!rows.length) return [];
   const teams = await teamsByCode();
   return rows
@@ -207,4 +208,26 @@ export async function reportsWaitingOn(userId: string) {
     })
     .map((r) => ({ ...r, status: statusOf(r) }))
     .sort((a, b) => b.period.localeCompare(a.period) || a.code.localeCompare(b.code));
+}
+
+/**
+ * Active clients whose report for `period` hasn't been generated yet and
+ * whose first step (PM, else AM, else ES) is this person: the reminder to
+ * generate it, until generating is automatic.
+ */
+export async function reportsToGenerate(userId: string, period: string) {
+  const [clients, existing, teams] = await Promise.all([
+    db.select({ code: aac.clientIdCode, name: aac.clientName, status: aac.clientStatus }).from(aac),
+    db.select({ code: clientReports.clientIdCode }).from(clientReports).where(eq(clientReports.period, period)),
+    teamsByCode(),
+  ]);
+  const done = new Set(existing.map((r) => r.code.toUpperCase()));
+  return clients
+    .filter((c) => (c.status ?? "").toLowerCase() === "active" && c.code.toUpperCase() !== "1O8" && !done.has(c.code.toUpperCase()))
+    .filter((c) => {
+      const team = teams.get(c.code.toUpperCase());
+      return team && holdersFor("draft", team)?.people.some((p) => p.userIds.includes(userId));
+    })
+    .map((c) => ({ code: c.code, name: c.name ?? c.code, period }))
+    .sort((a, b) => a.code.localeCompare(b.code));
 }
