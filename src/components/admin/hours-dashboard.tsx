@@ -120,6 +120,7 @@ export function HoursDashboard() {
   const [pivot, setPivot] = useState<"member" | "client">("client");
   const [deptScope, setDeptScope] = useState<"all" | "internal">("all");
   const [memberFilter, setMemberFilter] = useState<string[]>([]);
+  const [teamFilter, setTeamFilter] = useState<string[]>([]);
   const [clientFilter, setClientFilter] = useState<string[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -150,9 +151,17 @@ export function HoursDashboard() {
     [clientList],
   );
 
+  // People picked directly plus everyone on the picked teams.
+  const members = useMemo(() => {
+    if (!teamFilter.length) return memberFilter;
+    const ids = new Set(memberFilter);
+    for (const t of data?.teams ?? []) if (teamFilter.includes(t.key)) t.userIds.forEach((id) => ids.add(id));
+    return [...ids];
+  }, [memberFilter, teamFilter, data]);
+
   const filtered = useMemo<Summary>(
-    () => (data ? filterSummary(data, memberFilter, clientFilter) : { byMember: [], byClient: [], categories: [] }),
-    [data, memberFilter, clientFilter],
+    () => (data ? filterSummary(data, members, clientFilter) : { byMember: [], byClient: [], categories: [] }),
+    [data, members, clientFilter],
   );
   const kpis = useMemo(() => computeKpis(filtered), [filtered]);
   // Everyone on the team shows, at 0 h when they logged nothing (not when a client or department filter is on).
@@ -161,10 +170,10 @@ export function HoursDashboard() {
     if (clientFilter.length || categoryFilter.length) return bars;
     const have = new Set(bars.map((b) => b.key));
     const zeros = (data?.team ?? [])
-      .filter((t) => !have.has(t.userId) && (!memberFilter.length || memberFilter.includes(t.userId)))
+      .filter((t) => !have.has(t.userId) && (!members.length || members.includes(t.userId)))
       .map((t) => ({ key: t.userId, label: t.name ?? t.email, hours: 0, timeOff: 0 }));
     return [...bars, ...zeros];
-  }, [filtered, data, clientFilter, categoryFilter, memberFilter]);
+  }, [filtered, data, clientFilter, categoryFilter, members]);
   const clientBars = useMemo(() => topClients(filtered, filtered.byClient.length), [filtered]);
   const heat = useMemo(() => buildHeatmap(filtered), [filtered]);
   const maxHeat = useMemo(
@@ -175,8 +184,8 @@ export function HoursDashboard() {
   const mfBreakdown = useMemo(() => {
     let rows = data?.departmentBreakdown?.rows ?? [];
     if (deptScope === "internal") rows = rows.filter((r) => r.clientIdCode === "INTERNAL");
-    if (memberFilter.length > 0) {
-      const allowed = new Set(memberFilter);
+    if (members.length > 0) {
+      const allowed = new Set(members);
       rows = rows.filter((r) => allowed.has(r.userId));
     }
     if (clientFilter.length > 0) {
@@ -192,7 +201,7 @@ export function HoursDashboard() {
       else merged.set(k, { ...r });
     }
     return buildAgencyBreakdown([...merged.values()], kpis.totalHours);
-  }, [data?.departmentBreakdown?.rows, deptScope, memberFilter, clientFilter, kpis.totalHours]);
+  }, [data?.departmentBreakdown?.rows, deptScope, members, clientFilter, kpis.totalHours]);
 
   function toggle(key: string) {
     setExpanded((prev) => {
@@ -207,6 +216,7 @@ export function HoursDashboard() {
   }
   function clearFilters() {
     setMemberFilter([]);
+    setTeamFilter([]);
     setClientFilter([]);
     setCategoryFilter([]);
   }
@@ -214,7 +224,7 @@ export function HoursDashboard() {
   // Mirrors every dashboard filter so the export matches what's on screen.
   function exportQuery(): string {
     const p = new URLSearchParams({ from, to });
-    memberFilter.forEach((id) => p.append("userId", id));
+    members.forEach((id) => p.append("userId", id));
     clientFilter.forEach((c) => p.append("client", c));
     categoryFilter.forEach((c) => p.append("category", c));
     return p.toString();
@@ -267,7 +277,7 @@ export function HoursDashboard() {
   }
 
   const exportBusy = exporting || exportingSheet;
-  const hasFilters = memberFilter.length + clientFilter.length + categoryFilter.length > 0;
+  const hasFilters = memberFilter.length + teamFilter.length + clientFilter.length + categoryFilter.length > 0;
   const empty = !isLoading && !error && filtered.byMember.length === 0 && filtered.byClient.length === 0;
 
   return (
@@ -278,6 +288,14 @@ export function HoursDashboard() {
         <DatePicker value={to} onChange={(v) => v && setTo(v)} className="h-8 w-40" />
         {data && (
           <>
+            {(data.teams?.length ?? 0) > 0 && (
+              <MultiSelect
+                label="Teams"
+                items={(data.teams ?? []).map((t) => ({ id: t.key, label: `${t.label} (${t.userIds.length})` }))}
+                selected={teamFilter}
+                onToggle={(id) => toggleIn(teamFilter, setTeamFilter, id)}
+              />
+            )}
             <MultiSelect
               label="Members"
               items={[
@@ -375,7 +393,10 @@ export function HoursDashboard() {
 
           {/* Two bar charts: members (worked + time off in gray), clients (PTO is not a client) */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <MemberHours bars={memberBars} showOff={kpis.timeOffHours > 0} />
+            <div className="space-y-4">
+              <TeamHours bars={memberBars} teams={data?.teams ?? []} />
+              <MemberHours bars={memberBars} showOff={kpis.timeOffHours > 0} />
+            </div>
             {[
               { title: "Hours by client", note: null, bars: clientBars, stacked: false },
             ].map((chart) => (
@@ -536,7 +557,7 @@ export function HoursDashboard() {
                     showMember
                     showClient={false}
                     editable={false}
-                    onlyMembers={memberFilter}
+                    onlyMembers={members}
                   />
                 ))
               : filtered.byMember.map((m) => (
@@ -603,6 +624,67 @@ function MemberHours({ bars, showOff }: { bars: { key: string; label: string; ho
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+
+/**
+ * Hours split by team (each lead's people, from the Team org chart): worked,
+ * time off, people and how many logged nothing.
+ */
+function TeamHours({
+  bars,
+  teams,
+}: {
+  bars: { key: string; label: string; hours: number; timeOff?: number }[];
+  teams: { key: string; label: string; userIds: string[] }[];
+}) {
+  if (!teams.length || !bars.length) return null;
+  const teamOf = new Map<string, string>();
+  for (const t of teams) for (const id of t.userIds) teamOf.set(id, t.key);
+  const rows = teams
+    .map((t) => {
+      const mine = bars.filter((b) => teamOf.get(b.key) === t.key);
+      return {
+        key: t.key,
+        label: t.label,
+        people: mine.length,
+        worked: mine.reduce((a, b) => a + b.hours, 0),
+        off: mine.reduce((a, b) => a + (b.timeOff ?? 0), 0),
+        zero: mine.filter((b) => b.hours + (b.timeOff ?? 0) === 0).length,
+      };
+    })
+    .filter((r) => r.people > 0)
+    .sort((a, b) => b.worked - a.worked);
+  const max = Math.max(1, ...rows.map((r) => r.worked + r.off));
+  return (
+    <div className={CARD}>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <div className="text-sm font-medium">Hours by team</div>
+        <div className="text-[11px] text-muted-foreground">Lead from the Team org chart</div>
+      </div>
+      <ul className="space-y-1.5">
+        {rows.map((r) => (
+          <li key={r.key} className="grid grid-cols-[8.5rem_1fr_auto] items-center gap-2 text-xs">
+            <span className="truncate text-muted-foreground" title={r.label}>
+              {r.label}
+            </span>
+            <span className="flex h-3 overflow-hidden rounded-full bg-muted/40">
+              <span className="h-full bg-brand" style={{ width: `${(r.worked / max) * 100}%` }} />
+              {r.off > 0 && <span className="h-full bg-muted-foreground/35" style={{ width: `${(r.off / max) * 100}%` }} />}
+            </span>
+            <span className="w-36 text-right tabular-nums">
+              {fmtHM(r.worked)}
+              <span className="text-muted-foreground">
+                {" "}
+                · {r.people} {r.people === 1 ? "person" : "people"}
+              </span>
+              {r.zero > 0 && <span className="font-semibold text-red-500"> · {r.zero} at 0</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

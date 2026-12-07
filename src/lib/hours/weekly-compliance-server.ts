@@ -1,11 +1,8 @@
-import { eq, inArray } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { userDepartmentLeads, users } from "@/lib/db/schema";
 import { escapeHtml, MONTHLY_REPORT_STAFF_FROM, sendResendEmail } from "@/lib/email";
 import { buildInsights } from "@/lib/time-logs/insights";
 import { BILLING_TYPES } from "@/lib/time-logs/catalog";
-import { listOrgSeats } from "@/lib/team/org-chart";
-import { addDays, groupByLead, groupText, isCompliant, leadFor, weekLabel, type Lead, type LeadGroup } from "./weekly-compliance";
+import { leadResolver } from "./team-leads";
+import { addDays, groupByLead, groupText, isCompliant, weekLabel, type LeadGroup } from "./weekly-compliance";
 
 const appUrl = () => (process.env.NEXTAUTH_URL || "https://1o8-hub.vercel.app").replace(/\/$/, "");
 
@@ -17,27 +14,9 @@ export async function weeklyCompliance(monday: string, scope: string[] | null, t
   const sunday = addDays(monday, 6);
   // A past week counts every workday; the current one only up to today.
   const asOf = today > sunday ? addDays(sunday, 1) : today;
-  const [insights, seats, deptLeads] = await Promise.all([
-    buildInsights(monday, sunday, asOf, scope ? { userIds: scope } : {}),
-    listOrgSeats(),
-    db
-      .select({ department: userDepartmentLeads.department, id: users.id, name: users.name, email: users.email })
-      .from(userDepartmentLeads)
-      .innerJoin(users, eq(users.id, userDepartmentLeads.userId)),
-  ]);
+  const insights = await buildInsights(monday, sunday, asOf, scope ? { userIds: scope } : {});
   const people = insights.compliance;
-  const depts = people.length
-    ? await db.select({ id: users.id, departments: users.departments }).from(users).where(inArray(users.id, people.map((p) => p.userId)))
-    : [];
-  const deptsOf = new Map(depts.map((d) => [d.id, d.departments ?? []]));
-  const leadByDept = new Map(deptLeads.map((l) => [l.department as string, { id: l.id, name: l.name ?? "—", email: l.email } satisfies Lead]));
-  const deptLead = (userId: string) => {
-    for (const d of deptsOf.get(userId) ?? []) {
-      const l = leadByDept.get(d);
-      if (l && l.id !== userId) return l;
-    }
-    return null;
-  };
+  const leadOf = await leadResolver(people.map((p) => p.userId));
   const ptoOf = (name: string) => insights.byPersonBilling?.[name]?.[BILLING_TYPES.pto] ?? 0;
   const rows = people.map((p) => ({
     userId: p.userId,
@@ -49,7 +28,7 @@ export async function weeklyCompliance(monday: string, scope: string[] | null, t
     gap: p.gap,
     shortDays: p.workdaysUnderMinimum,
   }));
-  const groups = groupByLead(rows, (id) => leadFor(id, seats, deptLead));
+  const groups = groupByLead(rows, leadOf);
   return {
     week: monday,
     label: weekLabel(monday),

@@ -24,6 +24,7 @@ import { TimeOffSettings } from "./time-off-settings";
 import { FinancialBlock } from "./financial-block";
 import { PaymentBlock } from "./payment-block";
 import { DirectoryBlock } from "./directory-block";
+import { ManagerField } from "./manager-field";
 import { displayJobTitles, TEAM_DEPARTMENT_OPTIONS } from "@/lib/team/departments";
 
 /** Same six-country list + flag labels as Holiday calendar. */
@@ -442,6 +443,7 @@ export function UserDetail({ userId }: { userId: string }) {
             })}
           </div>
         </div>
+        <ManagerField userId={userId} />
         <EditableField
           label="Start date"
           type="date"

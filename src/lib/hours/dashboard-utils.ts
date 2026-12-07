@@ -4,6 +4,8 @@ export type Summary = {
   categories: string[];
   /** Everyone expected to log time, so people with nothing logged can show as 0 h. */
   team?: { userId: string; name: string | null; email: string }[];
+  /** Everyone grouped under their lead (Team org chart). */
+  teams?: { key: string; label: string; userIds: string[] }[];
 };
 /** Worked hours leave out PTO / holidays; "active clients" leaves out 1o8's own time too. */
 export type Kpis = { totalHours: number; workedHours: number; timeOffHours: number; activeMembers: number; activeClients: number; avgHoursPerMember: number };
