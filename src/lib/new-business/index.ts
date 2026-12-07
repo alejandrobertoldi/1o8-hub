@@ -261,6 +261,16 @@ export const opportunitySchema = z.object({
   source: optionalEnum(SOURCES.map((s) => s.id)),
   referredBy: optionalText(255),
   services: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  // $ per service line (for resource planning); lines left out share what's left of the deal's fees.
+  serviceFees: z
+    .record(
+      z.string().trim().min(1).max(60),
+      z.object({
+        monthly: z.number().min(0).max(100_000_000).nullable(),
+        oneTime: z.number().min(0).max(100_000_000).nullable(),
+      }),
+    )
+    .default({}),
   scopeCategory: optionalText(40),
   monthlyFee: optionalMoney,
   oneTimeFee: optionalMoney,
@@ -324,6 +334,7 @@ export type OpportunityView = {
   source: string | null;
   referredBy: string | null;
   services: string[];
+  serviceFees: ServiceFees;
   scopeCategory: string | null;
   monthlyFee: number | null;
   oneTimeFee: number | null;
@@ -352,7 +363,11 @@ export type OpportunityView = {
   hours: number;
   people: number;
   quotes: QuoteSummary[];
+  /** The latest entry in the deal's log: when, by whom, what. */
+  lastActivity: { at: string; by: string | null; summary: string } | null;
 };
+
+export type ServiceFees = Record<string, { monthly: number | null; oneTime: number | null }>;
 
 export type QuoteSummary = {
   id: string;
@@ -433,4 +448,144 @@ export function pipelineTotals(
     t.weightedFirstYear += fy * p;
   }
   return t;
+}
+
+// ─── Service lines (resource planning) ───────────────────────────────
+
+export type ServiceSplit = { service: string; monthly: number; oneTime: number; estimated: boolean };
+
+/**
+ * A deal's fees per service line. Lines with an amount set keep it; the rest
+ * share what's left of the deal's fees equally (marked estimated). A deal with
+ * no service line counts under "Unassigned".
+ */
+export function splitByService(
+  d: Pick<OpportunityView, "services" | "serviceFees" | "monthlyFee" | "oneTimeFee">,
+): ServiceSplit[] {
+  const lines = d.services.length ? d.services : ["Unassigned"];
+  const fees = d.serviceFees ?? {};
+  const out: ServiceSplit[] = [];
+  for (const kind of ["monthly", "oneTime"] as const) {
+    const total = (kind === "monthly" ? d.monthlyFee : d.oneTimeFee) ?? 0;
+    const set = lines.filter((l) => fees[l]?.[kind] != null);
+    const rest = lines.filter((l) => fees[l]?.[kind] == null);
+    const left = Math.max(0, total - set.reduce((a, l) => a + (fees[l]![kind] ?? 0), 0));
+    for (const l of lines) {
+      let row = out.find((r) => r.service === l);
+      if (!row) out.push((row = { service: l, monthly: 0, oneTime: 0, estimated: false }));
+      if (fees[l]?.[kind] != null) row[kind] = fees[l]![kind]!;
+      else if (rest.length) {
+        row[kind] = left / rest.length;
+        if (left > 0 && lines.length > 1) row.estimated = true;
+      }
+    }
+  }
+  return out;
+}
+
+export type ServicePipelineRow = {
+  service: string;
+  deals: number;
+  monthly: number;
+  oneTime: number;
+  firstYear: number;
+  weightedFirstYear: number;
+  /** Part of this line's value split equally because no per-line amount was set. */
+  estimatedShare: number;
+};
+
+/** Open pipeline per service line: what is coming, so the team can plan people. Biggest weighted first. */
+export function pipelineByService(
+  opps: Pick<
+    OpportunityView,
+    "stage" | "services" | "serviceFees" | "monthlyFee" | "oneTimeFee" | "termMonths" | "probabilityOverride"
+  >[],
+): ServicePipelineRow[] {
+  const rows = new Map<string, ServicePipelineRow & { estFy: number }>();
+  for (const o of opps) {
+    if (!isOpenStage(o.stage)) continue;
+    const p = dealProbability(o);
+    for (const sp of splitByService(o)) {
+      const fy = firstYearValue({ monthlyFee: sp.monthly, oneTimeFee: sp.oneTime, termMonths: o.termMonths }) ?? 0;
+      const r =
+        rows.get(sp.service) ??
+        { service: sp.service, deals: 0, monthly: 0, oneTime: 0, firstYear: 0, weightedFirstYear: 0, estimatedShare: 0, estFy: 0 };
+      r.deals += 1;
+      r.monthly += sp.monthly;
+      r.oneTime += sp.oneTime;
+      r.firstYear += fy;
+      r.weightedFirstYear += fy * p;
+      if (sp.estimated) r.estFy += fy;
+      rows.set(sp.service, r);
+    }
+  }
+  return [...rows.values()]
+    .map(({ estFy, ...r }) => ({
+      ...r,
+      monthly: Math.round(r.monthly),
+      oneTime: Math.round(r.oneTime),
+      firstYear: Math.round(r.firstYear),
+      weightedFirstYear: Math.round(r.weightedFirstYear),
+      estimatedShare: r.firstYear ? estFy / r.firstYear : 0,
+    }))
+    .sort((a, b) => b.weightedFirstYear - a.weightedFirstYear);
+}
+
+// ─── Activity log ────────────────────────────────────────────────────
+
+/** Fields whose changes go in the deal's log, with the label people see. */
+export const LOGGED_FIELDS: Record<string, string> = {
+  prospectName: "Company",
+  ownerId: "Owner",
+  contactName: "Contact",
+  contactEmail: "Contact email",
+  services: "Service lines",
+  serviceFees: "Fees per service line",
+  scopeCategory: "Scope category",
+  monthlyFee: "Monthly fee",
+  oneTimeFee: "One-time fee",
+  termMonths: "Term",
+  valueSource: "Value source",
+  probabilityOverride: "Probability",
+  lastTouchDate: "Last touch",
+  nextStep: "Next step",
+  nextStepDate: "Next step date",
+  revisitDate: "Revisit on",
+  quoteNumbers: "Quote numbers",
+  clientIdCode: "Client",
+  notes: "Notes",
+  lostCategory: "Lost reason",
+  lostReason: "What happened",
+};
+
+export type ActivityChange = { field: string; label: string; from: string; to: string };
+
+const NUMERIC = new Set(["monthlyFee", "oneTimeFee", "termMonths", "probabilityOverride"]);
+const plain = (field: string, v: unknown): string => {
+  if (v == null || v === "") return "";
+  if (Array.isArray(v)) return v.join(", ");
+  if (typeof v === "object") return JSON.stringify(v);
+  if (NUMERIC.has(field)) return String(Number(v));
+  return String(v).trim();
+};
+
+/** What an edit changes, field by field (stage is logged on its own). */
+export function changedFields(before: Record<string, unknown>, set: Record<string, unknown>): ActivityChange[] {
+  const out: ActivityChange[] = [];
+  for (const [field, label] of Object.entries(LOGGED_FIELDS)) {
+    if (!(field in set)) continue;
+    const from = plain(field, before[field]);
+    const to = plain(field, set[field]);
+    if (field === "serviceFees" && (from === "{}" ? "" : from) === (to === "{}" ? "" : to)) continue;
+    if (from !== to) out.push({ field, label, from, to });
+  }
+  return out;
+}
+
+/** One line for an entry: "Proposal sent → Contract sent: <note>" or "Next step, Monthly fee". */
+export function activitySummary(a: { kind: string; fromStage: string | null; toStage: string | null; note: string | null; changes: ActivityChange[] }) {
+  if (a.kind === "created") return "Deal created";
+  if (a.kind === "stage")
+    return `${a.fromStage ? stageLabel(a.fromStage) : "?"} → ${stageLabel(a.toStage ?? "")}${a.note ? `: ${a.note}` : ""}`;
+  return `Updated ${a.changes.map((c) => c.label).join(", ")}`;
 }

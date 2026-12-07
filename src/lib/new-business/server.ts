@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  newBusinessActivity,
   newBusinessOpportunities,
   newBusinessStageHistory,
   timeLogs,
@@ -10,6 +11,8 @@ import {
 import { ASANA_COMPLETED_WINDOW_DAYS } from "@/lib/my-dashboard/asana-map";
 import { INTERNAL_CLIENT_CODE } from "@/lib/time-logs/catalog";
 import {
+  activitySummary,
+  changedFields,
   dealProbability,
   firstYearValue,
   isClosedStage,
@@ -19,7 +22,9 @@ import {
   type BusinessUnit,
   type OpportunityValues,
   type OpportunityView,
+  type ActivityChange,
   type QuoteSummary,
+  type ServiceFees,
   type ValueSource,
 } from ".";
 import { quotesByDeal } from "./quotes-server";
@@ -48,6 +53,7 @@ export function toView(
     hours: number;
     people: number;
     quotes: QuoteSummary[];
+    lastActivity?: OpportunityView["lastActivity"];
   },
 ): OpportunityView {
   const legacy =
@@ -91,6 +97,7 @@ export function toView(
     source: normalizeSource(o.source),
     referredBy: o.referredBy,
     services: o.services,
+    serviceFees: (o.serviceFees ?? {}) as ServiceFees,
     scopeCategory: o.scopeCategory,
     monthlyFee,
     oneTimeFee,
@@ -119,12 +126,13 @@ export function toView(
     hours: extra.hours,
     people: extra.people,
     quotes: extra.quotes,
+    lastActivity: extra.lastActivity ?? null,
   };
 }
 
 /** Every opportunity, newest first, with its owner, its quotes and the hours logged to its pitch number. */
 export async function listOpportunities(): Promise<OpportunityView[]> {
-  const [rows, hours, quotes] = await Promise.all([
+  const [rows, hours, quotes, latest] = await Promise.all([
     db
       .select({
         o: newBusinessOpportunities,
@@ -149,6 +157,7 @@ export async function listOpportunities(): Promise<OpportunityView[]> {
       )
       .groupBy(timeLogs.projectNumber),
     quotesByDeal(),
+    latestActivity(),
   ]);
   const byNumber = new Map(hours.map((h) => [h.projectNumber, h]));
   return rows.map(({ o, ownerName, ownerEmail }) => {
@@ -158,6 +167,7 @@ export async function listOpportunities(): Promise<OpportunityView[]> {
       hours: h ? Number(h.hours) : 0,
       people: h?.people ?? 0,
       quotes: quotes.get(o.id) ?? [],
+      lastActivity: latest.get(o.id) ?? null,
     });
   });
 }
@@ -200,15 +210,27 @@ export async function createOpportunity(
         enteredAt: now,
         changedBy: actorId,
       });
+    await tx.insert(newBusinessActivity).values({
+      opportunityId: row.id,
+      at: opts.createdAt ?? now,
+      by: actorId,
+      kind: "created",
+      toStage: row.stage,
+    });
     return row;
   });
 }
+
+/** A stage move without the note saying what happened and why. */
+export class StageNoteRequired extends Error {}
 
 /** Edits any subset of fields; a stage change is stamped and added to the history. */
 export async function updateOpportunity(
   id: string,
   set: Partial<OpportunityValues>,
   actorId: string | null,
+  /** note: what happened and why the stage moved; required (when asked) on a move. */
+  opts: { note?: string | null; requireNote?: boolean } = {},
 ) {
   return db.transaction(async (tx) => {
     const [current] = await tx
@@ -220,6 +242,13 @@ export async function updateOpportunity(
     const now = new Date();
     const stageChanged =
       set.stage !== undefined && set.stage !== normalizeStage(current.stage);
+    const note = opts.note?.trim() || null;
+    if (stageChanged && opts.requireNote && !note)
+      throw new StageNoteRequired("Say what happened and why the deal moves.");
+    const changes: ActivityChange[] = changedFields(
+      current as unknown as Record<string, unknown>,
+      set as Record<string, unknown>,
+    );
     // Setting the new fee fields retires the beta `value`, so it can't resurface as a fallback.
     const touchesFees =
       set.monthlyFee !== undefined || set.oneTimeFee !== undefined;
@@ -247,6 +276,17 @@ export async function updateOpportunity(
           enteredAt: now,
           changedBy: actorId,
         });
+    if (stageChanged || changes.length || note)
+      await tx.insert(newBusinessActivity).values({
+        opportunityId: id,
+        at: now,
+        by: actorId,
+        kind: stageChanged ? "stage" : "edit",
+        fromStage: stageChanged ? normalizeStage(current.stage) : null,
+        toStage: stageChanged ? set.stage! : null,
+        note,
+        changes,
+      });
     return row;
   });
 }
@@ -310,4 +350,66 @@ export async function opportunitiesByIds(ids: string[]) {
     .select()
     .from(newBusinessOpportunities)
     .where(inArray(newBusinessOpportunities.id, ids));
+}
+
+/** The newest log entry per deal, for the card and the follow-up tile. */
+async function latestActivity(): Promise<Map<string, NonNullable<OpportunityView["lastActivity"]>>> {
+  const out = new Map<string, NonNullable<OpportunityView["lastActivity"]>>();
+  try {
+    const rows = await db
+      .selectDistinctOn([newBusinessActivity.opportunityId], {
+        opportunityId: newBusinessActivity.opportunityId,
+        at: newBusinessActivity.at,
+        kind: newBusinessActivity.kind,
+        fromStage: newBusinessActivity.fromStage,
+        toStage: newBusinessActivity.toStage,
+        note: newBusinessActivity.note,
+        changes: newBusinessActivity.changes,
+        byName: users.name,
+      })
+      .from(newBusinessActivity)
+      .leftJoin(users, eq(users.id, newBusinessActivity.by))
+      .orderBy(newBusinessActivity.opportunityId, desc(newBusinessActivity.at));
+    for (const r of rows)
+      out.set(r.opportunityId, {
+        at: r.at.toISOString(),
+        by: r.byName,
+        summary: activitySummary({ ...r, changes: r.changes as ActivityChange[] }),
+      });
+  } catch (err) {
+    // Before db:push adds the table, the board still loads.
+    console.error("[new-business] activity", err);
+  }
+  return out;
+}
+
+/** A deal's whole log, newest first. */
+export async function listActivity(opportunityId: string) {
+  const rows = await db
+    .select({
+      id: newBusinessActivity.id,
+      at: newBusinessActivity.at,
+      kind: newBusinessActivity.kind,
+      fromStage: newBusinessActivity.fromStage,
+      toStage: newBusinessActivity.toStage,
+      note: newBusinessActivity.note,
+      changes: newBusinessActivity.changes,
+      byName: users.name,
+      byEmail: users.email,
+    })
+    .from(newBusinessActivity)
+    .leftJoin(users, eq(users.id, newBusinessActivity.by))
+    .where(eq(newBusinessActivity.opportunityId, opportunityId))
+    .orderBy(desc(newBusinessActivity.at));
+  return rows.map((r) => ({
+    id: r.id,
+    at: r.at.toISOString(),
+    by: r.byName ?? r.byEmail ?? null,
+    kind: r.kind,
+    fromStage: r.fromStage,
+    toStage: r.toStage,
+    note: r.note,
+    changes: r.changes as ActivityChange[],
+    summary: activitySummary({ ...r, changes: r.changes as ActivityChange[] }),
+  }));
 }

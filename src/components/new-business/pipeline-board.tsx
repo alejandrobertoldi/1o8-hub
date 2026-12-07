@@ -33,6 +33,9 @@ import { cn } from "@/lib/utils";
 import { DealDialog, type Owner, type formBody } from "./deal-dialog";
 import { daysSince, dealValue, money, quoteStatusTone, shortDate, today } from "./format";
 import { ImportDialog } from "./import-dialog";
+import { MoveDialog, type MoveBody, type PendingMove } from "./move-dialog";
+import { ServicePipeline } from "./service-pipeline";
+import { whenLabel } from "./activity-log";
 import { QuotesToLink } from "./quotes-to-link";
 
 type Data = { opportunities: OpportunityView[]; owners: Owner[] };
@@ -102,12 +105,13 @@ export function PipelineBoard() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const move = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: StageId }) =>
-      send(`/api/new-business/${id}`, "PATCH", { stage }),
+    mutationFn: ({ id, body }: { id: string; body: MoveBody }) =>
+      send(`/api/new-business/${id}`, "PATCH", body),
     onSuccess: (_d, v) => {
-      toast.success(`Moved to ${stageLabel(v.stage)}`);
-      setEditing(null);
+      toast.success(`Moved to ${stageLabel(v.body.stage)}`);
+      setPendingMove(null);
       refresh();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -221,6 +225,8 @@ export function PipelineBoard() {
         />
       </div>
 
+      <ServicePipeline deals={opps} />
+
       <QuotesToLink deals={all} />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -321,8 +327,8 @@ export function PipelineBoard() {
                         onBack={
                           i > 0
                             ? () =>
-                                move.mutate({
-                                  id: o.id,
+                                setPendingMove({
+                                  deal: o,
                                   stage: OPEN_STAGES[i - 1].id,
                                 })
                             : undefined
@@ -330,8 +336,8 @@ export function PipelineBoard() {
                         onNext={
                           i < OPEN_STAGES.length - 1
                             ? () =>
-                                move.mutate({
-                                  id: o.id,
+                                setPendingMove({
+                                  deal: o,
                                   stage: OPEN_STAGES[i + 1].id,
                                 })
                             : undefined
@@ -531,8 +537,15 @@ export function PipelineBoard() {
         onClose={() => setEditing(null)}
         onSave={(body) => save.mutate(body)}
         onDelete={(d) => setDeleting(d)}
-        onMove={(d, stage) => move.mutate({ id: d.id, stage })}
         onUnlinkQuote={(id) => unlink.mutate(id)}
+      />
+
+      <MoveDialog
+        key={pendingMove ? `${pendingMove.deal.id}:${pendingMove.stage}` : "none"}
+        move={pendingMove}
+        saving={move.isPending}
+        onClose={() => setPendingMove(null)}
+        onConfirm={(body) => pendingMove && move.mutate({ id: pendingMove.deal.id, body })}
       />
 
       <ImportDialog
@@ -648,14 +661,15 @@ function Card({
           )}
         </div>
         {o.nextStep ? (
-          <p
-            className={cn(
-              "mt-2 line-clamp-3 text-xs",
-              overdue ? "font-semibold text-red-500" : "text-muted-foreground",
-            )}
-          >
+          <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">
             Next: {o.nextStep}
-            {o.nextStepDate ? ` · ${shortDate(o.nextStepDate)}` : ""}
+            {o.nextStepDate && (
+              <span className={cn(overdue && "font-semibold text-red-500")}>
+                {" · "}
+                {overdue ? "overdue " : ""}
+                {shortDate(o.nextStepDate)}
+              </span>
+            )}
           </p>
         ) : (
           <p className="mt-2 text-xs font-semibold text-amber-600">
@@ -663,6 +677,12 @@ function Card({
           </p>
         )}
       </button>
+      {o.lastActivity && (
+        <p className="mt-1.5 truncate text-[11px] text-muted-foreground" title={o.lastActivity.summary}>
+          Updated {whenLabel(o.lastActivity.at)}
+          {o.lastActivity.by ? ` by ${o.lastActivity.by.split(" ")[0]}` : ""}: {o.lastActivity.summary}
+        </p>
+      )}
       {quote && (
         // Outside the card button: a link can't sit inside a button.
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2 py-1 text-[11px]">
@@ -694,8 +714,19 @@ function Card({
         >
           <ChevronLeft className="size-4" />
         </button>
-        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-          {o.services.join(", ")}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-1">
+          <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Service line
+          </span>
+          {o.services.length ? (
+            o.services.map((x) => (
+              <span key={x} className="rounded-full border border-brand/40 bg-brand/10 px-1.5 py-px text-[10px] font-medium text-foreground">
+                {x}
+              </span>
+            ))
+          ) : (
+            <span className="text-[10px] text-amber-600">none set</span>
+          )}
         </span>
         <button
           type="button"

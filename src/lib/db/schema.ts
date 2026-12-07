@@ -5040,6 +5040,8 @@ export const newBusinessOpportunities = pgTable(
     referredBy: varchar("referred_by", { length: 255 }),
     // Project types (Paid Media, Amazon, Content…)
     services: text("services").array().notNull().default([]),
+    // { "Email": { monthly, oneTime } }: $ per service line, for resource planning.
+    serviceFees: jsonb("service_fees").notNull().default({}),
     scopeCategory: varchar("scope_category", { length: 40 }),
     // Beta-era value fields: read only as a fallback when the fees below are empty.
     dealType: varchar("deal_type", { length: 20 }).notNull().default("retainer"),
@@ -5095,6 +5097,30 @@ export const newBusinessStageHistory = pgTable(
     changedBy: uuid("changed_by").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [index("idx_new_business_history_opp").on(t.opportunityId, t.enteredAt)],
+);
+
+/**
+ * The deal's log: created, every stage move with what happened and why (the
+ * note is required on a move), and every edit with the fields it changed.
+ */
+export const newBusinessActivity = pgTable(
+  "new_business_activity",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    opportunityId: uuid("opportunity_id")
+      .notNull()
+      .references(() => newBusinessOpportunities.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    by: uuid("by").references(() => users.id, { onDelete: "set null" }),
+    // created | stage | edit
+    kind: varchar("kind", { length: 20 }).notNull(),
+    fromStage: varchar("from_stage", { length: 20 }),
+    toStage: varchar("to_stage", { length: 20 }),
+    note: text("note"),
+    // [{ field, label, from, to }]
+    changes: jsonb("changes").notNull().default([]),
+  },
+  (t) => [index("idx_new_business_activity_opp").on(t.opportunityId, t.at)],
 );
 
 /**

@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { newBusinessOpportunities, timeLogs } from "@/lib/db/schema";
 import { opportunitySchema, pitchProjectNumber } from "@/lib/new-business";
-import { updateOpportunity } from "@/lib/new-business/server";
+import { StageNoteRequired, updateOpportunity } from "@/lib/new-business/server";
 import { INTERNAL_CLIENT_CODE } from "@/lib/time-logs/catalog";
 import {
   NEW_BUSINESS_FORBIDDEN as FORBIDDEN,
@@ -14,7 +14,7 @@ import {
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** PATCH — edit any subset of fields; a new stage is stamped in the history. */
+/** PATCH — edit any subset of fields; a new stage needs { stageNote } and goes in the history and the log. */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   const session = await newBusinessSession();
   if (!session) return NextResponse.json(FORBIDDEN, { status: 403 });
@@ -33,7 +33,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const set = Object.fromEntries(
     Object.entries(parsed.data).filter(([k]) => k in body),
   );
-  const row = await updateOpportunity(id, set, session.user.id);
+  // stageNote: what happened and why; a stage move needs one.
+  const note = typeof body.stageNote === "string" ? body.stageNote.slice(0, 2000) : null;
+  let row;
+  try {
+    row = await updateOpportunity(id, set, session.user.id, { note, requireNote: true });
+  } catch (err) {
+    if (err instanceof StageNoteRequired)
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    throw err;
+  }
   return row
     ? NextResponse.json(row)
     : NextResponse.json({ error: "Not found" }, { status: 404 });

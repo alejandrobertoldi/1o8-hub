@@ -27,11 +27,11 @@ import {
   stageLabel,
   stageProbability,
   type OpportunityView,
-  type StageId,
 } from "@/lib/new-business";
 import { suggestedStage } from "@/lib/new-business/quotient";
 import { cn } from "@/lib/utils";
 import { hrefOf, money, quoteStatusTone } from "./format";
+import { ActivityLog } from "./activity-log";
 import { ClientSetupPanel } from "./client-setup-panel";
 
 export type Owner = { id: string; name: string };
@@ -66,9 +66,14 @@ type Form = Record<
   | "asanaUrl"
   | "notes"
   | "lostCategory"
-  | "lostReason",
+  | "lostReason"
+  | "stageNote",
   string
-> & { services: string[] };
+> & {
+  services: string[];
+  /** $ per service line as typed (empty = share the rest equally). */
+  serviceFees: Record<string, { monthly: string; oneTime: string }>;
+};
 
 const EMPTY: Form = {
   prospectName: "",
@@ -102,6 +107,8 @@ const EMPTY: Form = {
   notes: "",
   lostCategory: "",
   lostReason: "",
+  stageNote: "",
+  serviceFees: {},
 };
 
 const s = (v: string | number | null | undefined) =>
@@ -141,6 +148,10 @@ const toForm = (o: OpportunityView): Form => ({
   notes: s(o.notes),
   lostCategory: s(o.lostCategory),
   lostReason: s(o.lostReason),
+  stageNote: "",
+  serviceFees: Object.fromEntries(
+    Object.entries(o.serviceFees ?? {}).map(([k, v]) => [k, { monthly: s(v.monthly), oneTime: s(v.oneTime) }]),
+  ),
 });
 
 const list = (v: string) =>
@@ -167,6 +178,13 @@ export function formBody(f: Form) {
         : Number(f.probabilityOverride) / 100,
     lostCategory: f.stage === "lost" ? f.lostCategory : null,
     lostReason: f.stage === "lost" ? f.lostReason : null,
+    stageNote: f.stageNote.trim() || undefined,
+    // Only lines still on the deal, and only amounts someone typed.
+    serviceFees: Object.fromEntries(
+      f.services
+        .map((x) => [x, { monthly: numOrNull(f.serviceFees[x]?.monthly ?? ""), oneTime: numOrNull(f.serviceFees[x]?.oneTime ?? "") }] as const)
+        .filter(([, v]) => v.monthly != null || v.oneTime != null),
+    ),
   };
 }
 
@@ -216,7 +234,6 @@ export function DealDialog({
   onClose,
   onSave,
   onDelete,
-  onMove,
   onUnlinkQuote,
 }: {
   deal: OpportunityView | "new" | null;
@@ -225,7 +242,6 @@ export function DealDialog({
   onClose: () => void;
   onSave: (body: ReturnType<typeof formBody>) => void;
   onDelete: (d: OpportunityView) => void;
-  onMove: (d: OpportunityView, stage: StageId) => void;
   onUnlinkQuote: (quoteId: string) => void;
 }) {
   // The parent keys this component by deal, so the form starts fresh for each one.
@@ -247,6 +263,7 @@ export function DealDialog({
     oneTimeFee: numOrNull(form.oneTimeFee),
     termMonths: numOrNull(form.termMonths),
   });
+  const stageMoved = !!existing && form.stage !== existing.stage;
   const latest = existing?.quotes[0];
   const suggestion =
     existing && latest
@@ -345,7 +362,10 @@ export function DealDialog({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => onMove(existing, suggestion)}
+                  onClick={() => {
+                    setForm((f) => ({ ...f, stage: suggestion }));
+                    setTimeout(() => document.getElementById("nb-stage-note")?.focus(), 50);
+                  }}
                 >
                   Move to {stageLabel(suggestion)}
                 </Button>
@@ -488,6 +508,22 @@ export function DealDialog({
                 ))}
               </select>
             </Field>
+            {stageMoved && (
+              <Field
+                id="nb-stage-note"
+                label={`What happened, and why it moves from ${stageLabel(existing!.stage)} to ${stageLabel(form.stage)}`}
+                wide
+              >
+                <Textarea
+                  id="nb-stage-note"
+                  required
+                  rows={2}
+                  value={form.stageNote}
+                  onChange={set("stageNote")}
+                  placeholder="e.g. Discovery call went well; they asked for a proposal by Friday"
+                />
+              </Field>
+            )}
             {form.stage === "lost" && (
               <>
                 <Field id="nb-lostcat" label="Lost reason">
@@ -550,7 +586,7 @@ export function DealDialog({
               </select>
             </Field>
             <div className="space-y-1 sm:col-span-2">
-              <span className="text-sm font-medium">Project type</span>
+              <span className="text-sm font-medium">Service lines</span>
               <div className="flex flex-wrap gap-1.5">
                 {serviceOptions.map((x) => (
                   <button
@@ -568,6 +604,26 @@ export function DealDialog({
                   </button>
                 ))}
               </div>
+              {form.services.length > 1 && (
+                <div className="mt-2 rounded-lg border px-3 py-2">
+                  <p className="mb-1.5 text-[11px] text-muted-foreground">
+                    $ per service line, for resource planning. Lines left empty share the rest of the deal&apos;s fees equally.
+                  </p>
+                  <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-x-2 gap-y-1 text-xs">
+                    <span />
+                    <span className="text-muted-foreground">Monthly</span>
+                    <span className="text-muted-foreground">One-time</span>
+                    {form.services.map((x) => (
+                      <ServiceFeeRow
+                        key={x}
+                        service={x}
+                        value={form.serviceFees[x] ?? { monthly: "", oneTime: "" }}
+                        onChange={(v) => setForm((f) => ({ ...f, serviceFees: { ...f.serviceFees, [x]: v } }))}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </Section>
 
@@ -682,6 +738,7 @@ export function DealDialog({
                 onChange={set("revisitDate")}
               />
             </Field>
+            {existing && <ActivityLog dealId={existing.id} last={existing.lastActivity} />}
           </Section>
 
           <Section title="Links">
@@ -750,7 +807,8 @@ export function DealDialog({
               variant="brand"
               type="submit"
               form="nb-form"
-              disabled={saving}
+              disabled={saving || (stageMoved && !form.stageNote.trim())}
+              title={stageMoved && !form.stageNote.trim() ? "Say what happened and why it moves" : undefined}
             >
               {saving ? "Saving…" : "Save"}
             </Button>
@@ -758,5 +816,41 @@ export function DealDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ServiceFeeRow({
+  service,
+  value,
+  onChange,
+}: {
+  service: string;
+  value: { monthly: string; oneTime: string };
+  onChange: (v: { monthly: string; oneTime: string }) => void;
+}) {
+  return (
+    <>
+      <span className="truncate font-medium">{service}</span>
+      <Input
+        type="number"
+        min={0}
+        step="any"
+        inputMode="decimal"
+        aria-label={`${service} monthly`}
+        className="h-8 text-xs"
+        value={value.monthly}
+        onChange={(e) => onChange({ ...value, monthly: e.target.value })}
+      />
+      <Input
+        type="number"
+        min={0}
+        step="any"
+        inputMode="decimal"
+        aria-label={`${service} one-time`}
+        className="h-8 text-xs"
+        value={value.oneTime}
+        onChange={(e) => onChange({ ...value, oneTime: e.target.value })}
+      />
+    </>
   );
 }
