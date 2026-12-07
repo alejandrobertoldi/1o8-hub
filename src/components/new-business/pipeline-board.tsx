@@ -10,6 +10,7 @@ import {
   Columns3,
   ExternalLink,
   FileUp,
+  Layers,
   List,
   Plus,
   User,
@@ -704,39 +705,47 @@ function Card({
           )}
         </div>
       )}
-      <div className="mt-2 flex items-center justify-between border-t pt-2">
-        <button
-          type="button"
-          aria-label="Previous stage"
-          disabled={!onBack || busy}
-          onClick={onBack}
-          className="rounded p-0.5 text-muted-foreground hover:bg-muted disabled:invisible"
+      <div className="mt-2 flex items-start gap-1 border-t pt-2">
+        <span
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
+          title={o.services.length ? `Service lines: ${o.services.join(", ")}` : "No service line set"}
         >
-          <ChevronLeft className="size-4" />
-        </button>
-        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-1">
-          <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Service line
-          </span>
+          <Layers className="size-3 shrink-0 text-muted-foreground" aria-label="Service lines" />
           {o.services.length ? (
             o.services.map((x) => (
-              <span key={x} className="rounded-full border border-brand/40 bg-brand/10 px-1.5 py-px text-[10px] font-medium text-foreground">
+              <span
+                key={x}
+                className="whitespace-nowrap rounded-full border border-brand/40 bg-brand/10 px-1.5 text-[10px] leading-4 font-medium text-foreground"
+              >
                 {x}
               </span>
             ))
           ) : (
-            <span className="text-[10px] text-amber-600">none set</span>
+            <span className="text-[10px] text-amber-600">No service line</span>
           )}
         </span>
-        <button
-          type="button"
-          aria-label="Next stage"
-          disabled={!onNext || busy}
-          onClick={onNext}
-          className="rounded p-0.5 text-muted-foreground hover:bg-muted disabled:invisible"
-        >
-          <ChevronRight className="size-4" />
-        </button>
+        <span className="flex shrink-0">
+          <button
+            type="button"
+            aria-label="Previous stage"
+            title="Move back a stage"
+            disabled={!onBack || busy}
+            onClick={onBack}
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted disabled:opacity-30"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Next stage"
+            title="Move to the next stage"
+            disabled={!onNext || busy}
+            onClick={onNext}
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted disabled:opacity-30"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+        </span>
       </div>
     </article>
   );
