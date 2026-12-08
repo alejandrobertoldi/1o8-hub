@@ -43,6 +43,7 @@ import {
 import { ImportDialog } from "./import-dialog";
 import { MoveDialog, type MoveBody, type PendingMove } from "./move-dialog";
 import { ServicePipeline, WinLoss } from "./service-pipeline";
+import { PriceItems } from "./price-items";
 import { whenLabel } from "./activity-log";
 import { QuotesToLink } from "./quotes-to-link";
 
@@ -282,6 +283,7 @@ export function PipelineBoard() {
           </div>
 
           <ServicePipeline deals={opps} />
+          <PriceItems />
           <WinLoss deals={opps} />
         </div>
       ) : (

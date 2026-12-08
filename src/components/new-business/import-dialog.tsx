@@ -57,7 +57,7 @@ const COPY: Record<Kind, { title: string; how: string }> = {
   },
   quotes: {
     title: "Quotient quotes",
-    how: "In Quotient: Account Settings → Import / Export Data → Summary of Quotes. Quotient makes one file per year; import each. Quotes are linked to deals by quote number, email, domain or company.",
+    how: "In Quotient: Account Settings → Import / Export Data. First \"Summary of Quotes\" (the quotes, linked to deals by quote number, email, domain or company), then \"Quotes with Price Items\" (each quote's line items, so every deal gets its value per service line). Quotient makes one file per year; import each.",
   },
 };
 

@@ -33,7 +33,7 @@ const payload = {
     {
       heading: "Retainer",
       item_total: "3,000.00",
-      subscription: "Month, 3, 12",
+      subscription: "Month, 1",
     },
   ],
   accepted: { when: "2026-11-23 09:00:00", by: "Pat Lee" },

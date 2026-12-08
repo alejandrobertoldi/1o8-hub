@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import {
   aac,
   newBusinessOpportunities,
+  newBusinessItemServices,
   newBusinessQuoteEvents,
   newBusinessQuotes,
   type NewBusinessQuote,
@@ -22,6 +23,17 @@ import {
   type QuotientPayload,
 } from "./quotient";
 import { currentScope, quoteClientMatch, type ClientRow } from "./client-setup";
+import {
+  feesFromItems,
+  guessService,
+  isItemsExport,
+  itemKey,
+  itemTotals,
+  itemsFromWebhook,
+  parseItemsExport,
+  pickValueQuote,
+  type QuoteItem,
+} from "./quote-items";
 
 const num = (v: string | null) => (v == null ? null : Number(v));
 const money = (v: number | null) => (v == null ? null : String(v));
@@ -232,7 +244,9 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
     .from(newBusinessQuotes)
     .where(eq(newBusinessQuotes.quoteNumber, q.quoteNumber))
     .limit(1);
+  const items = itemsFromWebhook(payload.selected_items);
   const fields = {
+    ...(items.length ? { items } : {}),
     title: q.title,
     url: q.url,
     status: q.status,
@@ -297,6 +311,7 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
         e.event === "quote_accepted" ||
         e.event === "quote_completed",
     );
+    await refreshDealServiceFees([dealId]).catch((err) => console.error("[quotient] service fees", q.quoteNumber, err));
     // Dynamic import: server.ts imports this file.
     const { autoMoveFromQuote } = await import("./server");
     await autoMoveFromQuote(dealId, e.event, q.quoteNumber).catch((err) =>
@@ -328,6 +343,7 @@ export async function linkQuote(quoteId: string, dealId: string | null) {
       },
       true,
     );
+  if (q && dealId) await refreshDealServiceFees([dealId]);
   if (q && dealId) {
     const { autoMoveFromQuote } = await import("./server");
     const event = q.declinedAt ? null : q.acceptedAt ? "quote_accepted" : q.sentAt ? "quote_sent" : q.lastEvent;
@@ -359,6 +375,7 @@ const isLinkOnly = (q: {
 }) => !q.title && q.total == null && !q.status;
 
 export async function importQuotesExport(csv: string, apply: boolean) {
+  if (isItemsExport(csv)) return importQuoteItems(csv, apply);
   const { quotes, missing } = parseQuotesExport(csv);
   if (missing.length)
     return {
@@ -458,4 +475,189 @@ export async function importQuotesExport(csv: string, apply: boolean) {
       matchedBy: p.matchedBy,
     })),
   };
+}
+
+// ─── Price items → service lines ─────────────────────────────────────
+
+/** Saved item → service line choices. Empty if the table isn't pushed yet. */
+async function savedItemServices(): Promise<Map<string, string>> {
+  try {
+    const rows = await db.select().from(newBusinessItemServices);
+    return new Map(rows.map((r) => [r.key, r.service]));
+  } catch {
+    return new Map();
+  }
+}
+
+const serviceResolver = (saved: Map<string, string>) => (i: QuoteItem) => saved.get(itemKey(i)) ?? guessService(i);
+
+/**
+ * Sets each deal's fees per service line from its quote's price items (the
+ * newest accepted quote, else the newest not declined) and adds those lines
+ * to the deal. Deals whose quotes have no items are left as they are.
+ * No `dealIds` = every deal with a linked quote.
+ */
+export async function refreshDealServiceFees(dealIds?: string[]) {
+  const where = dealIds?.length
+    ? inArray(newBusinessQuotes.opportunityId, dealIds)
+    : sql`${newBusinessQuotes.opportunityId} is not null`;
+  const [quotes, saved] = await Promise.all([db.select().from(newBusinessQuotes).where(where), savedItemServices()]);
+  const byDeal = new Map<string, NewBusinessQuote[]>();
+  for (const q of quotes) if (q.opportunityId) byDeal.set(q.opportunityId, [...(byDeal.get(q.opportunityId) ?? []), q]);
+  const serviceOf = serviceResolver(saved);
+  let updated = 0;
+  for (const [dealId, qs] of byDeal) {
+    const pick = pickValueQuote(qs.map((q) => ({ ...q, items: (q.items as QuoteItem[] | null) ?? null })));
+    if (!pick?.items) continue;
+    const { fees } = feesFromItems(pick.items, serviceOf);
+    const [deal] = await db
+      .select({ services: newBusinessOpportunities.services })
+      .from(newBusinessOpportunities)
+      .where(eq(newBusinessOpportunities.id, dealId))
+      .limit(1);
+    if (!deal) continue;
+    const services = [...new Set([...(deal.services ?? []), ...Object.keys(fees)])];
+    await db
+      .update(newBusinessOpportunities)
+      .set({ serviceFees: fees, services, updatedAt: new Date() })
+      .where(eq(newBusinessOpportunities.id, dealId));
+    updated += 1;
+  }
+  return { updated };
+}
+
+export type PriceItemRow = {
+  key: string;
+  code: string | null;
+  title: string;
+  quotes: number;
+  monthly: number;
+  oneTime: number;
+  /** Chosen by hand; null = using the guess. */
+  service: string | null;
+  guess: string | null;
+};
+
+/** Every distinct price item across the quotes, with what it adds up to and its service line. */
+export async function priceItems(): Promise<PriceItemRow[]> {
+  const [quotes, saved] = await Promise.all([
+    db
+      .select({ items: newBusinessQuotes.items })
+      .from(newBusinessQuotes)
+      .where(and(sql`${newBusinessQuotes.items} is not null`, eq(newBusinessQuotes.ignored, false))),
+    savedItemServices(),
+  ]);
+  const rows = new Map<string, PriceItemRow>();
+  for (const q of quotes)
+    for (const i of (q.items as QuoteItem[] | null) ?? []) {
+      const key = itemKey(i);
+      const r = rows.get(key) ?? { key, code: i.code, title: i.title, quotes: 0, monthly: 0, oneTime: 0, service: saved.get(key) ?? null, guess: guessService(i) };
+      r.quotes += 1;
+      r.monthly += i.monthly;
+      r.oneTime += i.oneTime;
+      rows.set(key, r);
+    }
+  return [...rows.values()].sort((a, b) => b.monthly * 12 + b.oneTime - (a.monthly * 12 + a.oneTime));
+}
+
+/** Saves an item's service line (null goes back to the guess), then recomputes every deal. */
+export async function setItemService(key: string, service: string | null, userId: string) {
+  if (service)
+    await db
+      .insert(newBusinessItemServices)
+      .values({ key, service, updatedBy: userId })
+      .onConflictDoUpdate({ target: newBusinessItemServices.key, set: { service, updatedBy: userId, updatedAt: new Date() } });
+  else await db.delete(newBusinessItemServices).where(eq(newBusinessItemServices.key, key));
+  return refreshDealServiceFees();
+}
+
+/**
+ * Quotient's "Quotes with Price Items" export (one row per item): stores each
+ * known quote's items and monthly / one-time split, then updates the linked
+ * deals. Quotes the hub doesn't know are skipped (import the Summary first).
+ */
+async function importQuoteItems(csv: string, apply: boolean) {
+  const byNumber = parseItemsExport(csv);
+  const [existing, deals] = await Promise.all([db.select().from(newBusinessQuotes), matchableDeals()]);
+  const have = new Map(existing.map((q) => [q.quoteNumber, q]));
+  const dealName = new Map(deals.map((d) => [d.id, d.prospectName]));
+  const plan = [...byNumber].map(([quoteNumber, items]) => ({
+    quoteNumber,
+    items,
+    totals: itemTotals(items),
+    quote: have.get(quoteNumber) ?? null,
+  }));
+  if (apply) {
+    const touched = new Set<string>();
+    for (const p of plan) {
+      if (!p.quote) continue;
+      await db
+        .update(newBusinessQuotes)
+        .set({
+          items: p.items,
+          monthlyTotal: money(p.totals.monthly),
+          oneTimeTotal: money(p.totals.oneTime),
+          updatedAt: new Date(),
+        })
+        .where(eq(newBusinessQuotes.id, p.quote.id));
+      if (p.quote.opportunityId) {
+        await applyQuoteToDeal(
+          p.quote.opportunityId,
+          { quoteNumber: p.quoteNumber, monthlyTotal: p.totals.monthly, oneTimeTotal: p.totals.oneTime },
+          !p.quote.declinedAt,
+        );
+        touched.add(p.quote.opportunityId);
+      }
+    }
+    if (touched.size) await refreshDealServiceFees([...touched]);
+  }
+  const fmt = (n: number | null) => (n ? `$${Math.round(n).toLocaleString("en-US")}` : null);
+  return {
+    total: plan.length,
+    created: 0,
+    updated: plan.filter((p) => p.quote).length,
+    skipped: plan.filter((p) => !p.quote).length,
+    linked: plan.filter((p) => p.quote?.opportunityId).length,
+    rows: plan.map((p) => ({
+      quoteNumber: p.quoteNumber,
+      title: p.quote?.title ?? null,
+      forName: p.quote?.forName ?? null,
+      total: (p.totals.monthly ?? 0) + (p.totals.oneTime ?? 0),
+      status: [
+        `${p.items.length} item${p.items.length === 1 ? "" : "s"}`,
+        p.totals.monthly ? `${fmt(p.totals.monthly)}/mo` : null,
+        p.totals.oneTime ? `${fmt(p.totals.oneTime)} one-time` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      action: p.quote ? ("update" as const) : ("create" as const),
+      dealName: p.quote?.opportunityId ? (dealName.get(p.quote.opportunityId) ?? null) : null,
+      matchedBy: p.quote ? (p.quote.opportunityId ? "linked deal" : null) : "not in the hub: import the Summary of Quotes first",
+    })),
+  };
+}
+
+/**
+ * Quotes that came in by webhook before items were stored keep them in the
+ * raw payload: copy them over (and their monthly / one-time split), then
+ * update those deals. Cheap no-op once done.
+ */
+export async function fillItemsFromWebhooks() {
+  const rows = await db
+    .select({ id: newBusinessQuotes.id, raw: newBusinessQuotes.raw, opportunityId: newBusinessQuotes.opportunityId })
+    .from(newBusinessQuotes)
+    .where(and(isNull(newBusinessQuotes.items), sql`${newBusinessQuotes.raw} ? 'selected_items'`));
+  const deals = new Set<string>();
+  for (const r of rows) {
+    const items = itemsFromWebhook((r.raw as QuotientPayload | null)?.selected_items);
+    if (!items.length) continue;
+    const t = itemTotals(items);
+    await db
+      .update(newBusinessQuotes)
+      .set({ items, monthlyTotal: money(t.monthly), oneTimeTotal: money(t.oneTime) })
+      .where(eq(newBusinessQuotes.id, r.id));
+    if (r.opportunityId) deals.add(r.opportunityId);
+  }
+  if (deals.size) await refreshDealServiceFees([...deals]);
+  return { filled: rows.length };
 }

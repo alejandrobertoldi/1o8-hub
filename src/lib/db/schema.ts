@@ -5163,6 +5163,9 @@ export const newBusinessQuotes = pgTable(
     // An existing client's quote (a renewal, a new scope): AAC client code, not a deal.
     clientIdCode: varchar("client_id_code", { length: 50 }),
     ignored: boolean("ignored").notNull().default(false),
+    // The quote's price items (webhook selected_items or the "Quotes with
+    // Price Items" export), shaped as QuoteItem[] in src/lib/new-business/quote-items.
+    items: jsonb("items"),
     raw: jsonb("raw"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -5170,6 +5173,18 @@ export const newBusinessQuotes = pgTable(
   (t) => [index("idx_new_business_quotes_opp").on(t.opportunityId), index("idx_new_business_quotes_client").on(t.clientIdCode)],
 );
 export type NewBusinessQuote = typeof newBusinessQuotes.$inferSelect;
+
+/**
+ * Which service line each Quotient price item counts toward, keyed by item
+ * code (else title, lower-case). Items with no row here use the keyword guess
+ * in src/lib/new-business/quote-items. service "none" = not a service line.
+ */
+export const newBusinessItemServices = pgTable("new_business_item_services", {
+  key: varchar("key", { length: 255 }).primaryKey(),
+  service: varchar("service", { length: 60 }).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** Every Quotient webhook event received, for the deal timeline. */
 export const newBusinessQuoteEvents = pgTable(

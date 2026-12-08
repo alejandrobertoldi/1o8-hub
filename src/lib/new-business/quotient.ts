@@ -84,8 +84,8 @@ export const toDate = (v: unknown): Date | null => {
 
 /**
  * Monthly and one-time totals from the line items. A subscription item reads
- * like "Month, 3, 12" (every month); weekly and yearly ones are turned into a
- * monthly figure. Everything else is one-time.
+ * like "Month, 3, 12" (every 3 months, for 12); its price is per period, so
+ * it is turned into a monthly figure. Everything else is one-time.
  */
 export function splitTotals(items: Item[] | null | undefined): {
   monthly: number | null;
@@ -99,11 +99,14 @@ export function splitTotals(items: Item[] | null | undefined): {
       toAmount(it.item_total) ??
       (toAmount(it.unit_price) ?? 0) * (toAmount(it.quantity) ?? 1);
     const sub = (str(it.subscription) ?? "").toLowerCase();
+    // "Month, 3, 12" = every 3 months (for 12): the price is per period.
+    const every = Math.max(1, Number(sub.split(",")[1]?.trim()) || 1);
     if (!sub) oneTime += total;
-    else if (sub.startsWith("week")) monthly += (total * 52) / 12;
+    else if (sub.startsWith("week")) monthly += (total * 52) / 12 / every;
     else if (sub.startsWith("year") || sub.startsWith("annual"))
-      monthly += total / 12;
-    else monthly += total;
+      monthly += total / 12 / every;
+    else if (sub.startsWith("day")) monthly += (total * 365) / 12 / every;
+    else monthly += total / every;
   }
   return {
     monthly: monthly ? Math.round(monthly * 100) / 100 : null,

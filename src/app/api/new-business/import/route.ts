@@ -12,7 +12,7 @@ import { importQuotesExport } from "@/lib/new-business/quotes-server";
 /**
  * POST { kind: "prospects" | "quotes", csv, apply? }
  * prospects: the Prospects tab of Aalap's tracker (1O8 rows).
- * quotes: Quotient's "Summary of Quotes" export.
+ * quotes: Quotient's "Summary of Quotes" export, or its "Quotes with Price Items" export (told apart by its columns).
  * Without `apply` it is a dry run that changes nothing.
  */
 export async function POST(req: NextRequest) {
