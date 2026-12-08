@@ -8,7 +8,7 @@ import {
   newBusinessQuotes,
   type NewBusinessQuote,
 } from "@/lib/db/schema";
-import { normalizeStage, type QuoteSummary } from ".";
+import { normalizeStage, opportunitySchema, type QuoteSummary } from ".";
 import {
   isAcceptedStatus,
   isDeclinedStatus,
@@ -21,6 +21,8 @@ import {
   type MatchableDeal,
   type ParsedQuote,
   type QuotientPayload,
+  domainOf,
+  FREE_MAIL,
 } from "./quotient";
 import { currentScope, quoteClientMatch, type ClientRow } from "./client-setup";
 import {
@@ -660,4 +662,37 @@ export async function fillItemsFromWebhooks() {
   }
   if (deals.size) await refreshDealServiceFees([...deals]);
   return { filled: rows.length };
+}
+
+/**
+ * A quote with no deal yet (the prospect came straight to a quote): creates
+ * the deal from it, owned by whoever clicks, at the stage the quote is at
+ * (sent → Proposal sent, accepted → Contract sent, declined → Lost), then
+ * links the quote so its value and events follow.
+ */
+export async function createDealFromQuote(quoteId: string, actorId: string) {
+  const [q] = await db.select().from(newBusinessQuotes).where(eq(newBusinessQuotes.id, quoteId)).limit(1);
+  if (!q) return null;
+  if (q.opportunityId) return { dealId: q.opportunityId, created: false };
+  const domain = domainOf(q.contactEmail);
+  const stage = q.declinedAt ? "lost" : q.acceptedAt ? "contract_sent" : q.sentAt || q.lastEvent ? "proposal_sent" : "lead";
+  const values = opportunitySchema.parse({
+    prospectName: q.companyName || q.forName || q.title || `Quote #${q.quoteNumber}`,
+    contactName: q.contactName,
+    contactEmail: q.contactEmail,
+    website: domain && !FREE_MAIL.has(domain) ? domain : null,
+    ownerId: actorId,
+    stage,
+    quoteNumbers: [q.quoteNumber],
+    monthlyFee: num(q.monthlyTotal),
+    oneTimeFee: num(q.oneTimeTotal) ?? (q.monthlyTotal == null ? num(q.total) : null),
+    valueSource: q.total != null ? "quote" : "none",
+    valueBasis: q.total != null ? `From Quotient #${q.quoteNumber}` : null,
+    ...(stage === "lost" ? { lostReason: "Quote declined in Quotient" } : {}),
+  });
+  // Dynamic import: server.ts imports this file.
+  const { createOpportunity } = await import("./server");
+  const deal = await createOpportunity(values, actorId);
+  await linkQuote(q.id, deal.id);
+  return { dealId: deal.id, created: true };
 }

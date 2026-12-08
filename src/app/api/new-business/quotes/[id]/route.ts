@@ -5,15 +5,15 @@ import {
   NEW_BUSINESS_FORBIDDEN as FORBIDDEN,
   newBusinessSession,
 } from "@/lib/new-business/auth";
-import { clientExists, ignoreQuote, linkQuote, linkQuoteToClient } from "@/lib/new-business/quotes-server";
+import { clientExists, createDealFromQuote, ignoreQuote, linkQuote, linkQuoteToClient } from "@/lib/new-business/quotes-server";
 
 type Ctx = { params: Promise<{ id: string }> };
 const UUID = /^[0-9a-f-]{36}$/i;
 
-/** PATCH { dealId: string | null } links or unlinks a quote; { clientIdCode: string | null } files it under an existing client; { ignored: boolean } sets it aside. */
+/** PATCH { createDeal: true } makes a deal from the quote and links it; { dealId: string | null } links or unlinks a quote; { clientIdCode: string | null } files it under an existing client; { ignored: boolean } sets it aside. */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  if (!(await newBusinessSession()))
-    return NextResponse.json(FORBIDDEN, { status: 403 });
+  const session = await newBusinessSession();
+  if (!session) return NextResponse.json(FORBIDDEN, { status: 403 });
   const { id } = await params;
   if (!UUID.test(id))
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -21,8 +21,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     dealId?: unknown;
     clientIdCode?: unknown;
     ignored?: unknown;
+    createDeal?: unknown;
   } | null;
   let row;
+  if (body?.createDeal === true) {
+    const r = await createDealFromQuote(id, session.user.id);
+    return r ? NextResponse.json({ ok: true, ...r }) : NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   if (body && "dealId" in body) {
     if (
       body.dealId !== null &&

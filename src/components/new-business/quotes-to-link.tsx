@@ -142,6 +142,7 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
               className="h-8 max-w-[16rem] rounded-md border border-field-border bg-field-bg px-2 text-xs text-field-text"
             >
               <option value="">Choose a deal or client…</option>
+              <option value="new:">＋ New deal from this quote</option>
               <optgroup label="Deals (new business)">
                 {sorted.map((d) => (
                   <option key={d.id} value={`deal:${d.id}`}>
@@ -163,10 +164,13 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
               disabled={!picked(q) || patch.isPending}
               onClick={() => {
                 const [kind, value] = [picked(q).slice(0, picked(q).indexOf(":")), picked(q).slice(picked(q).indexOf(":") + 1)];
-                patch.mutate({ id: q.id, body: kind === "deal" ? { dealId: value } : { clientIdCode: value } });
+                patch.mutate({
+                  id: q.id,
+                  body: kind === "new" ? { createDeal: true } : kind === "deal" ? { dealId: value } : { clientIdCode: value },
+                });
               }}
             >
-              Link
+              {picked(q) === "new:" ? "Create deal" : "Link"}
             </Button>
             <Button
               size="sm"
