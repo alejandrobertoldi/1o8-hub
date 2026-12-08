@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  NOT_A_SERVICE,
-  feesFromItems,
-  guessService,
   isItemsExport,
   itemAmounts,
-  itemKey,
   itemTotals,
   itemsFromWebhook,
   parseItemsExport,
@@ -53,42 +49,6 @@ describe("Quotes with Price Items export", () => {
       ["Paid Media Management", 3000, 0],
       ["Shopify Theme Build", 0, 12000],
     ]);
-  });
-});
-
-describe("guessService", () => {
-  it.each([
-    ["Klaviyo Flows Build", "Email"],
-    ["Google Ads Management", "Paid Media"],
-    ["Amazon Ads (PPC) Management", "Retail Media"],
-    ["Amazon Listing Optimization", "Amazon"],
-    ["Shopify Development", "Web Dev"],
-    ["Homepage UI/UX Design", "Web Design"],
-    ["Product Photo Shoot", "Creative Dev"],
-    ["Logo & Brand Identity", "Branding"],
-    ["SEO Retainer", "SEO"],
-    ["Loyalty discount", NOT_A_SERVICE],
-    ["Miscellaneous", null],
-  ])("%s → %s", (title, service) => {
-    expect(guessService({ code: null, title, category: null })).toBe(service);
-  });
-});
-
-describe("feesFromItems", () => {
-  it("sums per line, skips non-services, keeps unmapped apart", () => {
-    const items = itemsFromWebhook([
-      { heading: "Paid Media Management", subscription: "Month, 1", item_total: 3000 },
-      { heading: "Meta Ads Setup", item_total: 1000 },
-      { heading: "Mystery", item_total: 500 },
-      { heading: "Discount", item_total: -200 },
-    ]);
-    const { fees, unassigned } = feesFromItems(items, guessService);
-    expect(fees).toEqual({ "Paid Media": { monthly: 3000, oneTime: 1000 } });
-    expect(unassigned).toEqual({ monthly: 0, oneTime: 500 });
-  });
-  it("keys items by code, else title", () => {
-    expect(itemKey({ code: "PM-01", title: "x" })).toBe("pm-01");
-    expect(itemKey({ code: null, title: "  Paid  Media " })).toBe("paid media");
   });
 });
 

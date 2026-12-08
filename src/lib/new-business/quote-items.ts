@@ -3,8 +3,6 @@
  * belongs to. Pure: reads the webhook's selected_items and the "Quotes with
  * Price Items" export, and turns a quote's items into fees per service line.
  */
-import type { ServiceFees } from ".";
-import { SERVICES } from ".";
 import { parseCsv, quoteNumberOf, toAmount } from "./quotient";
 
 export type QuoteItem = {
@@ -135,70 +133,15 @@ export function itemTotals(items: QuoteItem[]): { monthly: number | null; oneTim
   return { monthly: monthly || null, oneTime: oneTime || null };
 }
 
-/** The key a price item is mapped by: its Quotient item code, else its title. */
-export const itemKey = (i: Pick<QuoteItem, "code" | "title">) => (i.code ?? i.title).toLowerCase().replace(/\s+/g, " ").trim();
-
-/** Marks an item as not a service (e.g. a discount line or a pass-through cost). */
-export const NOT_A_SERVICE = "none";
-
-/** Keyword guesses, first match wins; an admin can override any item. */
-const RULES: [RegExp, (typeof SERVICES)[number]][] = [
-  [/retail media|walmart connect|amazon (ads|dsp|ppc)|\bdsp\b|instacart|criteo/, "Retail Media"],
-  [/amazon|seller central|vendor central|\basin|a\+ content|storefront/, "Amazon"],
-  [/\bseo\b|search engine|keyword research|backlink/, "SEO"],
-  [/klaviyo|e-?mail|newsletter|\bsms\b|attentive|postscript|flows?\b/, "Email"],
-  [/paid (media|social|search)|google ads|meta ads|facebook ads|tiktok ads|\bppc\b|\bsem\b|media buy|ad spend|ads management|performance marketing/, "Paid Media"],
-  [/organic social|social media|community management|instagram|tiktok content|influencer/, "Organic Social"],
-  [/affiliate|impact\.com|shareasale|awin/, "Affiliate"],
-  [/web ?design|ui\/?ux|wireframe|mock-?up|figma/, "Web Design"],
-  [/web ?dev|development|shopify|wordpress|website|landing page|theme|app integration|hosting|maintenance/, "Web Dev"],
-  [/brand(ing)?|logo|identity|style guide|naming/, "Branding"],
-  [/production art|packaging|print|label|retouch/, "Production Art"],
-  [/creative|design|photo|video|shoot|animation|motion|ugc|asset/, "Creative Dev"],
-  [/content|copy(writing)?|blog|article/, "Content"],
-  [/strategy|audit|consult|discovery|roadmap|workshop|planning/, "Strategy"],
-];
-
-export function guessService(i: Pick<QuoteItem, "code" | "title" | "category">): string | null {
-  const text = [i.code, i.title, i.category].filter(Boolean).join(" ").toLowerCase();
-  if (/discount|credit|deposit/.test(text)) return NOT_A_SERVICE;
-  return RULES.find(([re]) => re.test(text))?.[1] ?? null;
-}
-
-/**
- * A quote's fees per service line. `serviceOf` gives an item's line (a saved
- * mapping, else the guess); items with no line are summed apart so the deal
- * can show them as unassigned.
- */
-export function feesFromItems(
-  items: QuoteItem[],
-  serviceOf: (i: QuoteItem) => string | null,
-): { fees: ServiceFees; unassigned: { monthly: number; oneTime: number } } {
-  const fees: ServiceFees = {};
-  const unassigned = { monthly: 0, oneTime: 0 };
-  for (const i of items) {
-    const s = serviceOf(i);
-    if (s === NOT_A_SERVICE) continue;
-    if (!s) {
-      unassigned.monthly += i.monthly;
-      unassigned.oneTime += i.oneTime;
-      continue;
-    }
-    const f = (fees[s] ??= { monthly: null, oneTime: null });
-    if (i.monthly) f.monthly = round((f.monthly ?? 0) + i.monthly);
-    if (i.oneTime) f.oneTime = round((f.oneTime ?? 0) + i.oneTime);
-  }
-  return { fees, unassigned: { monthly: round(unassigned.monthly), oneTime: round(unassigned.oneTime) } };
-}
-
 /**
  * The quote that stands for the deal's value: the newest accepted one, else
- * the newest not declined. Only quotes with items count.
+ * the newest not declined. Only quotes `has` accepts count (default: with items).
  */
-export function pickValueQuote<Q extends { quoteNumber: string; acceptedAt: Date | null; declinedAt: Date | null; items: QuoteItem[] | null }>(
+export function pickValueQuote<Q extends { quoteNumber: string; acceptedAt: Date | null; declinedAt: Date | null }>(
   quotes: Q[],
+  has: (q: Q) => boolean = (q) => !!(q as { items?: unknown[] | null }).items?.length,
 ): Q | null {
-  const withItems = quotes.filter((q) => q.items?.length);
+  const ok = quotes.filter(has);
   const newest = (a: Q, b: Q) => Number(b.quoteNumber) - Number(a.quoteNumber);
-  return [...withItems.filter((q) => q.acceptedAt)].sort(newest)[0] ?? [...withItems.filter((q) => !q.declinedAt)].sort(newest)[0] ?? null;
+  return [...ok.filter((q) => q.acceptedAt)].sort(newest)[0] ?? [...ok.filter((q) => !q.declinedAt)].sort(newest)[0] ?? null;
 }

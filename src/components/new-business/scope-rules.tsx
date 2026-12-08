@@ -1,0 +1,155 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Sparkles, SplitSquareHorizontal } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { SERVICES } from "@/lib/new-business";
+import type { Splits } from "@/lib/new-business/quote-scope";
+import { cn } from "@/lib/utils";
+import { money } from "./format";
+
+type Rule = { key: string; label: string; quotes: number; amount: number; splits: Splits | null; source: "ai" | "manual" | null };
+
+const splitText = (s: Splits | null) =>
+  s ? Object.entries(s).map(([k, v]) => `${k} ${Math.round(v)}%`).join(" · ") : "No split yet";
+
+/**
+ * Fee concepts Claude reads from quotes ("media + retail management",
+ * "email + sms"…) and how each splits across service lines. Deals take their
+ * fees per line from their quote's concepts, so a change here updates every
+ * deal that quotes the concept.
+ */
+export function ScopeRules() {
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const { data, isLoading } = useQuery({
+    queryKey: ["new-business-scope-rules"],
+    queryFn: async () => {
+      const res = await fetch("/api/new-business/scope-rules");
+      if (!res.ok) throw new Error("Could not load the concept splits");
+      return (await res.json()) as { rules: Rule[] };
+    },
+  });
+  const save = useMutation({
+    mutationFn: async (v: { label: string; splits: Record<string, number> | null }) => {
+      const res = await fetch("/api/new-business/scope-rules", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(v),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Save failed");
+      return json as { dealsUpdated: number };
+    },
+    onSuccess: (r) => {
+      setEditing(null);
+      qc.invalidateQueries({ queryKey: ["new-business-scope-rules"] });
+      qc.invalidateQueries({ queryKey: ["new-business"] });
+      toast.success(`Saved · ${r.dealsUpdated} deal${r.dealsUpdated === 1 ? "" : "s"} recalculated`);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const rules = data?.rules ?? [];
+  const toCheck = rules.filter((r) => r.source !== "manual").length;
+  const open = (r: Rule) => {
+    setEditing(r.key);
+    setDraft(Object.fromEntries(Object.entries(r.splits ?? {}).map(([k, v]) => [k, String(Math.round(v * 100) / 100)])));
+  };
+  const total = Object.values(draft).reduce((a, v) => a + (Number(v) || 0), 0);
+
+  return (
+    <section className="rounded-xl border bg-card">
+      <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+        <SplitSquareHorizontal className="size-4 text-brand" />
+        <h2 className="text-sm font-bold">Quote concepts by service line</h2>
+        <span className="text-xs text-muted-foreground">
+          Claude reads each quote&apos;s fees by concept; each concept splits across service lines here.
+        </span>
+        {toCheck > 0 && <span className="text-xs font-semibold text-amber-600">{toCheck} to confirm</span>}
+      </header>
+      {isLoading ? (
+        <p className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>
+      ) : !rules.length ? (
+        <p className="px-4 py-3 text-sm text-muted-foreground">
+          No quotes read yet. New quotes are read when Quotient&apos;s webhook brings them; for an existing deal, open it and
+          use &ldquo;Read scope&rdquo; on its quote (paste the quote page or upload its PDF).
+        </p>
+      ) : (
+        <ul className="divide-y">
+          {rules.map((r) => (
+            <li key={r.key} className="px-4 py-2 text-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="min-w-0 flex-1 font-medium">{r.label}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {r.quotes} quote{r.quotes === 1 ? "" : "s"} · {money(r.amount)}
+                </span>
+                <span
+                  className={cn(
+                    "text-xs",
+                    !r.splits ? "font-semibold text-red-500" : r.source === "ai" ? "text-amber-600" : "text-muted-foreground",
+                  )}
+                >
+                  {r.source === "ai" && <Sparkles className="mr-1 inline size-3" />}
+                  {splitText(r.splits)}
+                </span>
+                {r.source === "ai" && r.splits && (
+                  <Button size="sm" variant="outline" disabled={save.isPending} onClick={() => save.mutate({ label: r.label, splits: r.splits })}>
+                    Confirm
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => (editing === r.key ? setEditing(null) : open(r))}>
+                  {editing === r.key ? "Close" : "Edit split"}
+                </Button>
+              </div>
+              {editing === r.key && (
+                <div className="mt-2 rounded-lg border bg-muted/30 p-3">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {SERVICES.map((s) => (
+                      <label key={s} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate">{s}</span>
+                        <span className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            aria-label={`${s} share of ${r.label}`}
+                            className="h-7 w-16 rounded-md border bg-background px-1.5 text-right text-xs tabular-nums"
+                            value={draft[s] ?? ""}
+                            onChange={(e) => setDraft((d) => ({ ...d, [s]: e.target.value }))}
+                          />
+                          %
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className={cn("text-xs tabular-nums", Math.round(total) === 100 ? "text-muted-foreground" : "text-amber-600")}>
+                      Total {Math.round(total * 100) / 100}%{Math.round(total) !== 100 && " (scaled to 100 on save)"}
+                    </span>
+                    <Button
+                      size="sm"
+                      className="ml-auto"
+                      disabled={save.isPending || total <= 0}
+                      onClick={() =>
+                        save.mutate({
+                          label: r.label,
+                          splits: Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, Number(v) || 0]).filter(([, v]) => (v as number) > 0)),
+                        })
+                      }
+                    >
+                      Save split
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

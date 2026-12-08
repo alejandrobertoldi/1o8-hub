@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import {
   aac,
   newBusinessOpportunities,
-  newBusinessItemServices,
+  newBusinessScopeRules,
   newBusinessQuoteEvents,
   newBusinessQuotes,
   type NewBusinessQuote,
@@ -26,16 +26,13 @@ import {
 } from "./quotient";
 import { currentScope, quoteClientMatch, type ClientRow } from "./client-setup";
 import {
-  feesFromItems,
-  guessService,
   isItemsExport,
-  itemKey,
   itemTotals,
   itemsFromWebhook,
   parseItemsExport,
   pickValueQuote,
-  type QuoteItem,
 } from "./quote-items";
+import { conceptKey, scopeFees, type ConceptRule, type QuoteScope, type Splits } from "./quote-scope";
 
 const num = (v: string | null) => (v == null ? null : Number(v));
 const money = (v: number | null) => (v == null ? null : String(v));
@@ -56,6 +53,9 @@ export function quoteSummary(q: NewBusinessQuote): QuoteSummary {
     sentAt: q.sentAt?.toISOString() ?? null,
     acceptedAt: q.acceptedAt?.toISOString() ?? null,
     validUntil: q.validUntil,
+    scope: q.scope ? (q.scope as QuoteSummary["scope"]) : null,
+    hasWebhookItems: Array.isArray((q.raw as { selected_items?: unknown } | null)?.selected_items) &&
+      ((q.raw as { selected_items: unknown[] }).selected_items.length > 0),
   };
 }
 
@@ -325,6 +325,8 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
     quoteNumber: q.quoteNumber,
     event: e.event,
     dealId,
+    // The webhook route has Claude read this quote's scope after answering (filed under a client / ignored: no).
+    scopeQuoteId: !row.ignored && !row.clientIdCode && items.length ? row.id : null,
   };
 }
 
@@ -479,97 +481,107 @@ export async function importQuotesExport(csv: string, apply: boolean) {
   };
 }
 
-// ─── Price items → service lines ─────────────────────────────────────
+// ─── Scope → service lines ───────────────────────────────────────────
 
-/** Saved item → service line choices. Empty if the table isn't pushed yet. */
-async function savedItemServices(): Promise<Map<string, string>> {
+/** Concept rules by key. Empty if the table isn't pushed yet. */
+export async function scopeRules(): Promise<Map<string, ConceptRule>> {
   try {
-    const rows = await db.select().from(newBusinessItemServices);
-    return new Map(rows.map((r) => [r.key, r.service]));
+    const rows = await db.select().from(newBusinessScopeRules);
+    return new Map(
+      rows.map((r) => [r.key, { key: r.key, label: r.label, splits: r.splits as Splits, source: r.source === "ai" ? ("ai" as const) : ("manual" as const) }]),
+    );
   } catch {
     return new Map();
   }
 }
 
-const serviceResolver = (saved: Map<string, string>) => (i: QuoteItem) => saved.get(itemKey(i)) ?? guessService(i);
-
 /**
- * Sets each deal's fees per service line from its quote's price items (the
- * newest accepted quote, else the newest not declined) and adds those lines
- * to the deal. Deals whose quotes have no items are left as they are.
- * No `dealIds` = every deal with a linked quote.
+ * Sets each deal's fees per service line from its quote's scope (the newest
+ * accepted quote that Claude has read, else the newest not declined) and the
+ * concept rules, and adds those lines to the deal. Deals with no read quote
+ * are left as they are. No `dealIds` = every deal with a linked quote.
  */
 export async function refreshDealServiceFees(dealIds?: string[]) {
   const where = dealIds?.length
     ? inArray(newBusinessQuotes.opportunityId, dealIds)
     : sql`${newBusinessQuotes.opportunityId} is not null`;
-  const [quotes, saved] = await Promise.all([db.select().from(newBusinessQuotes).where(where), savedItemServices()]);
+  const [quotes, rules] = await Promise.all([db.select().from(newBusinessQuotes).where(where), scopeRules()]);
   const byDeal = new Map<string, NewBusinessQuote[]>();
   for (const q of quotes) if (q.opportunityId) byDeal.set(q.opportunityId, [...(byDeal.get(q.opportunityId) ?? []), q]);
-  const serviceOf = serviceResolver(saved);
   let updated = 0;
   for (const [dealId, qs] of byDeal) {
-    const pick = pickValueQuote(qs.map((q) => ({ ...q, items: (q.items as QuoteItem[] | null) ?? null })));
-    if (!pick?.items) continue;
-    const { fees } = feesFromItems(pick.items, serviceOf);
+    const pick = pickValueQuote(qs, (q) => !!(q.scope as QuoteScope | null)?.concepts?.length);
+    const scope = (pick?.scope ?? null) as QuoteScope | null;
+    if (!scope?.concepts?.length) continue;
     const [deal] = await db
-      .select({ services: newBusinessOpportunities.services })
+      .select({ services: newBusinessOpportunities.services, termMonths: newBusinessOpportunities.termMonths })
       .from(newBusinessOpportunities)
       .where(eq(newBusinessOpportunities.id, dealId))
       .limit(1);
     if (!deal) continue;
-    const services = [...new Set([...(deal.services ?? []), ...Object.keys(fees)])];
+    const r = scopeFees(scope, rules, deal.termMonths ?? 12);
+    const services = [...new Set([...(deal.services ?? []), ...Object.keys(r.fees)])];
     await db
       .update(newBusinessOpportunities)
-      .set({ serviceFees: fees, services, updatedAt: new Date() })
+      .set({
+        serviceFees: r.fees,
+        services,
+        // The read scope is the agency's real fee: monthly over the term plus one-time setup.
+        monthlyFee: money(r.monthly),
+        oneTimeFee: money(r.oneTime),
+        ...(scope.termMonths ? { termMonths: scope.termMonths } : {}),
+        valueSource: "quote",
+        valueBasis: `From Quotient #${pick!.quoteNumber}, read by Claude`,
+        updatedAt: new Date(),
+      })
       .where(eq(newBusinessOpportunities.id, dealId));
     updated += 1;
   }
   return { updated };
 }
 
-export type PriceItemRow = {
-  key: string;
-  code: string | null;
-  title: string;
+export type ScopeRuleRow = ConceptRule & {
+  /** Quotes whose scope uses this concept, and the money it carries in them. */
   quotes: number;
-  monthly: number;
-  oneTime: number;
-  /** Chosen by hand; null = using the guess. */
-  service: string | null;
-  guess: string | null;
+  amount: number;
 };
 
-/** Every distinct price item across the quotes, with what it adds up to and its service line. */
-export async function priceItems(): Promise<PriceItemRow[]> {
-  const [quotes, saved] = await Promise.all([
+/** Every concept read from a quote, with its split (null = no rule yet) and what it adds up to. */
+export async function scopeRuleRows(): Promise<(Omit<ScopeRuleRow, "splits" | "source"> & { splits: Splits | null; source: "ai" | "manual" | null })[]> {
+  const [quotes, rules] = await Promise.all([
     db
-      .select({ items: newBusinessQuotes.items })
+      .select({ scope: newBusinessQuotes.scope })
       .from(newBusinessQuotes)
-      .where(and(sql`${newBusinessQuotes.items} is not null`, eq(newBusinessQuotes.ignored, false))),
-    savedItemServices(),
+      .where(and(sql`${newBusinessQuotes.scope} is not null`, eq(newBusinessQuotes.ignored, false))),
+    scopeRules(),
   ]);
-  const rows = new Map<string, PriceItemRow>();
-  for (const q of quotes)
-    for (const i of (q.items as QuoteItem[] | null) ?? []) {
-      const key = itemKey(i);
-      const r = rows.get(key) ?? { key, code: i.code, title: i.title, quotes: 0, monthly: 0, oneTime: 0, service: saved.get(key) ?? null, guess: guessService(i) };
-      r.quotes += 1;
-      r.monthly += i.monthly;
-      r.oneTime += i.oneTime;
+  const rows = new Map<string, { key: string; label: string; quotes: Set<number>; amount: number }>();
+  quotes.forEach((q, n) => {
+    for (const c of ((q.scope as QuoteScope | null)?.concepts ?? [])) {
+      const key = conceptKey(c.concept);
+      const r = rows.get(key) ?? { key, label: c.concept, quotes: new Set<number>(), amount: 0 };
+      r.quotes.add(n);
+      r.amount += c.amount;
       rows.set(key, r);
     }
-  return [...rows.values()].sort((a, b) => b.monthly * 12 + b.oneTime - (a.monthly * 12 + a.oneTime));
+  });
+  for (const rule of rules.values()) if (!rows.has(rule.key)) rows.set(rule.key, { key: rule.key, label: rule.label, quotes: new Set(), amount: 0 });
+  return [...rows.values()]
+    .map((r) => {
+      const rule = rules.get(r.key);
+      return { key: r.key, label: rule?.label ?? r.label, quotes: r.quotes.size, amount: Math.round(r.amount), splits: rule?.splits ?? null, source: rule?.source ?? null };
+    })
+    .sort((a, b) => Number(!!a.splits && a.source === "manual") - Number(!!b.splits && b.source === "manual") || b.amount - a.amount);
 }
 
-/** Saves an item's service line (null goes back to the guess), then recomputes every deal. */
-export async function setItemService(key: string, service: string | null, userId: string) {
-  if (service)
+/** Saves a concept's split (null removes the rule), then recomputes every deal. */
+export async function setScopeRule(key: string, label: string, splits: Splits | null, userId: string | null, source: "ai" | "manual" = "manual") {
+  if (splits)
     await db
-      .insert(newBusinessItemServices)
-      .values({ key, service, updatedBy: userId })
-      .onConflictDoUpdate({ target: newBusinessItemServices.key, set: { service, updatedBy: userId, updatedAt: new Date() } });
-  else await db.delete(newBusinessItemServices).where(eq(newBusinessItemServices.key, key));
+      .insert(newBusinessScopeRules)
+      .values({ key, label, splits, source, updatedBy: userId })
+      .onConflictDoUpdate({ target: newBusinessScopeRules.key, set: { label, splits, source, updatedBy: userId, updatedAt: new Date() } });
+  else await db.delete(newBusinessScopeRules).where(eq(newBusinessScopeRules.key, key));
   return refreshDealServiceFees();
 }
 
@@ -637,31 +649,6 @@ async function importQuoteItems(csv: string, apply: boolean) {
       matchedBy: p.quote ? (p.quote.opportunityId ? "linked deal" : null) : "not in the hub: import the Summary of Quotes first",
     })),
   };
-}
-
-/**
- * Quotes that came in by webhook before items were stored keep them in the
- * raw payload: copy them over (and their monthly / one-time split), then
- * update those deals. Cheap no-op once done.
- */
-export async function fillItemsFromWebhooks() {
-  const rows = await db
-    .select({ id: newBusinessQuotes.id, raw: newBusinessQuotes.raw, opportunityId: newBusinessQuotes.opportunityId })
-    .from(newBusinessQuotes)
-    .where(and(isNull(newBusinessQuotes.items), sql`${newBusinessQuotes.raw} ? 'selected_items'`));
-  const deals = new Set<string>();
-  for (const r of rows) {
-    const items = itemsFromWebhook((r.raw as QuotientPayload | null)?.selected_items);
-    if (!items.length) continue;
-    const t = itemTotals(items);
-    await db
-      .update(newBusinessQuotes)
-      .set({ items, monthlyTotal: money(t.monthly), oneTimeTotal: money(t.oneTime) })
-      .where(eq(newBusinessQuotes.id, r.id));
-    if (r.opportunityId) deals.add(r.opportunityId);
-  }
-  if (deals.size) await refreshDealServiceFees([...deals]);
-  return { filled: rows.length };
 }
 
 /**

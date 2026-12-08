@@ -1,5 +1,6 @@
 "use client";
 
+import { QuoteScopeReader } from "./quote-scope-reader";
 import { useState } from "react";
 import { ExternalLink, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -362,6 +363,9 @@ export function DealDialog({
                   >
                     Unlink
                   </button>
+                  <div className="basis-full">
+                    <QuoteScopeReader quote={q} />
+                  </div>
                 </li>
               ))}
             </ul>

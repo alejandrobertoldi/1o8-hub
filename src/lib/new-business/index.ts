@@ -386,6 +386,18 @@ export type QuoteSummary = {
   sentAt: string | null;
   acceptedAt: string | null;
   validUntil: string | null;
+  /** What Claude read from the quote: fee concepts (null = not read yet). */
+  scope: {
+    source: string;
+    extractedAt: string;
+    termMonths: number | null;
+    quoteTotal: number | null;
+    concepts: { concept: string; amount: number; billing: "one_time" | "recurring"; period: string | null }[];
+    excluded: { label: string; amount: number | null; reason: string }[];
+    notes: string | null;
+  } | null;
+  /** Quotient's webhook sent this quote's items, so Claude can read it without a paste. */
+  hasWebhookItems: boolean;
 };
 
 /** The deal's probability: its override, else its stage's. */

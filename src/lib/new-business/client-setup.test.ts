@@ -36,7 +36,7 @@ describe("clientPrefill", () => {
       monthlyFee: 5000,
       oneTimeFee: 2000,
       termMonths: 6,
-      quotes: [{ id: "1", quoteNumber: "560", title: null, status: "Accepted", url: "https://go.quotientapp.com/q/abc", monthlyTotal: 5000, oneTimeTotal: 2000, total: 7000, views: 1, lastEvent: null, lastEventAt: null, sentAt: null, acceptedAt: null, validUntil: null }],
+      quotes: [{ id: "1", quoteNumber: "560", title: null, status: "Accepted", url: "https://go.quotientapp.com/q/abc", monthlyTotal: 5000, oneTimeTotal: 2000, total: 7000, views: 1, lastEvent: null, lastEventAt: null, sentAt: null, acceptedAt: null, validUntil: null, scope: null, hasWebhookItems: false }],
     });
     expect(p.fields).toMatchObject({ RetainerType: "Retainer", SOW: "Retainer", Term: "6 months", SOWURL: "https://go.quotientapp.com/q/abc", ClientContactEmail1: "pat@allinmeals.com" });
     expect(p.services).toEqual(["Paid Media", "Email Marketing", "Website"]);

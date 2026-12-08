@@ -5166,6 +5166,8 @@ export const newBusinessQuotes = pgTable(
     // The quote's price items (webhook selected_items or the "Quotes with
     // Price Items" export), shaped as QuoteItem[] in src/lib/new-business/quote-items.
     items: jsonb("items"),
+    // Fee concepts Claude read from the quote (QuoteScope in src/lib/new-business/quote-scope).
+    scope: jsonb("scope"),
     raw: jsonb("raw"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -5174,14 +5176,25 @@ export const newBusinessQuotes = pgTable(
 );
 export type NewBusinessQuote = typeof newBusinessQuotes.$inferSelect;
 
-/**
- * Which service line each Quotient price item counts toward, keyed by item
- * code (else title, lower-case). Items with no row here use the keyword guess
- * in src/lib/new-business/quote-items. service "none" = not a service line.
- */
+/** Unused (Dec 2026): price item → service line, replaced by new_business_scope_rules. Kept so schema pushes don't prompt; drop later. */
 export const newBusinessItemServices = pgTable("new_business_item_services", {
   key: varchar("key", { length: 255 }).primaryKey(),
   service: varchar("service", { length: 60 }).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * How each fee concept read from a quote ("media + retail management",
+ * "email + sms"…) splits across service lines, in percent adding up to 100:
+ * { "Paid Media": 50, "Retail Media": 50 }. source "ai" = Claude's suggestion
+ * not reviewed yet; "manual" = set or confirmed by someone.
+ */
+export const newBusinessScopeRules = pgTable("new_business_scope_rules", {
+  key: varchar("key", { length: 255 }).primaryKey(),
+  label: varchar("label", { length: 255 }).notNull(),
+  splits: jsonb("splits").notNull(),
+  source: varchar("source", { length: 10 }).notNull().default("manual"),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

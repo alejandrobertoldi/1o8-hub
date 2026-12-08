@@ -1,7 +1,9 @@
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 import { timingSafeEqual } from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { readScopeFromWebhook } from "@/lib/new-business/quote-scope-server";
 import { recordQuotientWebhook } from "@/lib/new-business/quotes-server";
 import type { QuotientPayload } from "@/lib/new-business/quotient";
 
@@ -31,6 +33,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "Expected JSON" }, { status: 400 });
   try {
     const r = await recordQuotientWebhook(payload);
+    // Claude reads the quote's scope (fees per service line) once Quotient has its 200.
+    if (r.ok && r.scopeQuoteId) {
+      const id = r.scopeQuoteId;
+      after(() => readScopeFromWebhook(id, payload));
+    }
     // An event we can't use is still acknowledged, so it doesn't pause Quotient's webhooks.
     return NextResponse.json(r);
   } catch (err) {

@@ -26,6 +26,7 @@ export const AI_FEATURE_KEYS = [
   "case_study_narrative",
   "client_report_writer",
   "hours_ai_report",
+  "quote_scope_reader",
 ] as const;
 
 export type AiFeatureKey = (typeof AI_FEATURE_KEYS)[number];
@@ -39,7 +40,7 @@ export const LATEST_CLAUDE_OPUS_MODEL = "claude-opus-5-5" as const;
  * code but are switched off and hidden from Admin → Configuration, so nothing
  * can spend API credit through them.
  */
-export const ACTIVE_AI_FEATURE_KEYS: readonly AiFeatureKey[] = ["client_report_writer", "hours_ai_report"];
+export const ACTIVE_AI_FEATURE_KEYS: readonly AiFeatureKey[] = ["client_report_writer", "hours_ai_report", "quote_scope_reader"];
 export const isActiveAiFeature = (key: AiFeatureKey) => ACTIVE_AI_FEATURE_KEYS.includes(key);
 
 export const AI_DEFAULTS: Record<AiFeatureKey, AiFeatureConfig> = {
@@ -173,6 +174,13 @@ VOICE EXEMPLAR (match this tone — do NOT copy facts):
   hours_ai_report: {
     label: "Hours analytics AI report",
     route: "/hours/analytics",
+    model: LATEST_CLAUDE_OPUS_MODEL,
+    maxTokens: 16000,
+    enabled: true,
+  },
+  quote_scope_reader: {
+    label: "New Business: read quote scopes (fees per service line)",
+    route: "/new-business",
     model: LATEST_CLAUDE_OPUS_MODEL,
     maxTokens: 16000,
     enabled: true,
