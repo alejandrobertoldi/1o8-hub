@@ -15,7 +15,8 @@ export function waitingQuote(o: OpportunityView): { quote: QuoteSummary; days: n
   if (!isOpenStage(o.stage)) return null;
   let best: { quote: QuoteSummary; days: number } | null = null;
   for (const q of o.quotes) {
-    if (!q.sentAt || q.acceptedAt || /accept|declin|complet|lost|withdraw/i.test(q.status ?? "")) continue;
+    // "Awaiting acceptance" is still waiting; "Accepted", "Declined"… are answered.
+    if (!q.sentAt || q.acceptedAt || /^\s*(accept|declin|complet|lost|withdraw)/i.test(q.status ?? "")) continue;
     const days = daysSince(q.sentAt);
     if (days >= QUOTE_WAIT_DAYS && (!best || days > best.days)) best = { quote: q, days };
   }
