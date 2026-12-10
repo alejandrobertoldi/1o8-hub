@@ -198,3 +198,17 @@ export function askOwnerToFollowUp(dealId: string, quoteNumber: string, days: nu
     note: `Asked {owner} to follow up on quote #${quoteNumber} (waiting ${days} days).`,
   }));
 }
+
+/**
+ * Logs a customer question by hand (one asked before the webhook sent
+ * questions, or one Quotient didn't send). Shows with the others; no email.
+ */
+export async function addQuestion(quoteId: string, q: { by: string | null; text: string; at: Date }, userId: string) {
+  const [quote] = await db.select({ id: newBusinessQuotes.id }).from(newBusinessQuotes).where(eq(newBusinessQuotes.id, quoteId)).limit(1);
+  if (!quote) return null;
+  const [ev] = await db
+    .insert(newBusinessQuoteEvents)
+    .values({ quoteId, event: "customer_question", at: q.at, by: q.by, text: q.text, payload: { manual: true, addedBy: userId } })
+    .returning({ id: newBusinessQuoteEvents.id });
+  return ev.id;
+}
