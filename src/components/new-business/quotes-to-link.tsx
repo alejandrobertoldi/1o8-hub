@@ -71,7 +71,8 @@ export function QuotesToLink({ deals }: { deals: OpportunityView[] }) {
   const all = data?.quotes ?? [];
   const quotes = all.filter((q) => q.needsLinking);
   const rest = all.filter((q) => !q.needsLinking);
-  if (!all.length) return null;
+  // Hidden while every quote is linked; it comes back when a new one needs a deal or client.
+  if (!quotes.length) return null;
   const sorted = [...deals].sort((a, b) =>
     a.prospectName.localeCompare(b.prospectName),
   );

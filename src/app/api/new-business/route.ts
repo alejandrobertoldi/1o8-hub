@@ -30,7 +30,7 @@ export async function GET() {
   ]);
   return NextResponse.json({
     opportunities,
-    owners: owners.map((o) => ({ id: o.id, name: o.name ?? o.email })),
+    owners: owners.map((o) => ({ id: o.id, name: o.name ?? o.email, email: o.email })),
   });
 }
 

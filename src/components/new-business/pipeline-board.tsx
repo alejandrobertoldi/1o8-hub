@@ -43,8 +43,8 @@ import {
 import { ImportDialog } from "./import-dialog";
 import { MoveDialog, type MoveBody, type PendingMove } from "./move-dialog";
 import { ServicePipeline, WinLoss } from "./service-pipeline";
-import { MissingQuotes, missingQuote, WaitingQuotes, waitingQuote } from "./missing-quotes";
-import { QuoteQuestions } from "./quote-questions";
+import { missingQuote, waitingQuote } from "./missing-quotes";
+import { Attention } from "./attention";
 import { ScopeRules } from "./scope-rules";
 import { whenLabel } from "./activity-log";
 import { QuotesToLink } from "./quotes-to-link";
@@ -213,12 +213,7 @@ export function PipelineBoard() {
         </div>
       </div>
 
-      <QuoteQuestions
-        onOpenDeal={(id) => {
-          const d = all.find((o) => o.id === id);
-          if (d) setEditing(d);
-        }}
-      />
+      <Attention deals={opps} allDeals={all} owners={data?.owners ?? []} onOpen={(o) => setEditing(o)} />
 
       <div className="flex flex-wrap items-center gap-2 border-b">
         {(
@@ -297,8 +292,6 @@ export function PipelineBoard() {
         </div>
       ) : (
         <div className="space-y-6">
-          <MissingQuotes deals={opps} onOpen={(o) => setEditing(o)} />
-          <WaitingQuotes deals={opps} onOpen={(o) => setEditing(o)} />
           <QuotesToLink deals={all} />
 
           <div className="flex flex-wrap items-center gap-2">

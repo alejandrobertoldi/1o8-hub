@@ -37,7 +37,7 @@ import { ActivityLog } from "./activity-log";
 import { ClientSetupPanel } from "./client-setup-panel";
 import { CloseChecklistPanel } from "./close-checklist";
 
-export type Owner = { id: string; name: string };
+export type Owner = { id: string; name: string; email?: string | null };
 
 type Form = Record<
   | "prospectName"
