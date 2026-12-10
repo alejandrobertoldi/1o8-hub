@@ -337,10 +337,11 @@ export function PipelineBoard() {
                 {OPEN_STAGES.map((s, i) => {
                   const cards = opps
                     .filter((o) => o.stage === s.id)
-                    .sort((a, b) =>
-                      (a.nextStepDate ?? "9999").localeCompare(
-                        b.nextStepDate ?? "9999",
-                      ),
+                    // Newest first: deals that most recently entered this stage on top.
+                    .sort(
+                      (a, b) =>
+                        b.stageChangedAt.localeCompare(a.stageChangedAt) ||
+                        b.createdAt.localeCompare(a.createdAt),
                     );
                   const weighted = cards.reduce(
                     (a, o) => a + (o.monthlyFee ?? 0) * o.probability,
