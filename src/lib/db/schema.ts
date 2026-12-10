@@ -5212,6 +5212,9 @@ export const newBusinessQuoteEvents = pgTable(
     by: varchar("by", { length: 255 }),
     text: text("text"),
     payload: jsonb("payload"),
+    // A customer question is open until someone marks it answered (or the quote is accepted / declined).
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    handledBy: uuid("handled_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("idx_new_business_quote_events_quote").on(t.quoteId, t.at)],

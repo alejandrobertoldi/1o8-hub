@@ -284,14 +284,29 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
         .insert(newBusinessQuotes)
         .values({ quoteNumber: q.quoteNumber, origin: "webhook", ...fields })
         .returning();
-  await db.insert(newBusinessQuoteEvents).values({
-    quoteId: row.id,
-    event: e.event,
-    at: e.at,
-    by: e.by,
-    text: e.text,
-    payload: payload as object,
-  });
+  const [ev] = await db
+    .insert(newBusinessQuoteEvents)
+    .values({
+      quoteId: row.id,
+      event: e.event,
+      at: e.at,
+      by: e.by,
+      text: e.text,
+      payload: payload as object,
+    })
+    .returning({ id: newBusinessQuoteEvents.id });
+  // An accepted or declined quote has no open questions left.
+  if (e.event === "quote_accepted" || e.event === "quote_completed" || e.event === "quote_declined")
+    await db
+      .update(newBusinessQuoteEvents)
+      .set({ handledAt: now })
+      .where(
+        and(
+          eq(newBusinessQuoteEvents.quoteId, row.id),
+          eq(newBusinessQuoteEvents.event, "customer_question"),
+          isNull(newBusinessQuoteEvents.handledAt),
+        ),
+      );
 
   let dealId = row.opportunityId;
   // A quote already filed under an existing client stays there.
@@ -327,6 +342,8 @@ export async function recordQuotientWebhook(payload: QuotientPayload) {
     dealId,
     // The webhook route has Claude read this quote's scope after answering (filed under a client / ignored: no).
     scopeQuoteId: !row.ignored && !row.clientIdCode && items.length ? row.id : null,
+    // The webhook route emails the deal owner about a customer question.
+    questionEventId: e.event === "customer_question" && !row.ignored ? ev.id : null,
   };
 }
 

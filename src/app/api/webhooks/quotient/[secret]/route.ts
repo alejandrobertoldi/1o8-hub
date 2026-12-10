@@ -3,6 +3,7 @@ export const maxDuration = 120;
 
 import { timingSafeEqual } from "node:crypto";
 import { after, NextRequest, NextResponse } from "next/server";
+import { notifyQuestion } from "@/lib/new-business/quote-questions-server";
 import { readScopeFromWebhook } from "@/lib/new-business/quote-scope-server";
 import { recordQuotientWebhook } from "@/lib/new-business/quotes-server";
 import type { QuotientPayload } from "@/lib/new-business/quotient";
@@ -37,6 +38,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (r.ok && r.scopeQuoteId) {
       const id = r.scopeQuoteId;
       after(() => readScopeFromWebhook(id, payload));
+    }
+    if (r.ok && r.questionEventId) {
+      const ev = r.questionEventId;
+      after(() => notifyQuestion(ev));
     }
     // An event we can't use is still acknowledged, so it doesn't pause Quotient's webhooks.
     return NextResponse.json(r);

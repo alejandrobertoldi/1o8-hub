@@ -43,6 +43,7 @@ import {
 import { ImportDialog } from "./import-dialog";
 import { MoveDialog, type MoveBody, type PendingMove } from "./move-dialog";
 import { ServicePipeline, WinLoss } from "./service-pipeline";
+import { QuoteQuestions } from "./quote-questions";
 import { ScopeRules } from "./scope-rules";
 import { whenLabel } from "./activity-log";
 import { QuotesToLink } from "./quotes-to-link";
@@ -210,6 +211,13 @@ export function PipelineBoard() {
           </Button>
         </div>
       </div>
+
+      <QuoteQuestions
+        onOpenDeal={(id) => {
+          const d = all.find((o) => o.id === id);
+          if (d) setEditing(d);
+        }}
+      />
 
       <div className="flex flex-wrap items-center gap-2 border-b">
         {(
