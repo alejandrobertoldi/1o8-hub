@@ -147,9 +147,11 @@ Rules:
 - Use the smallest breakdown the quote gives. When a period's fee is broken down in the text, e.g. "(media + retail management $12,000, SEO + AI search $3,000)", return one concept per part with its amount for that period, not the period total.
 - When a period has no breakdown, return the period's fee as one concept named after what the work is.
 - Name concepts the way the quote words them, short and lower-case (e.g. "media + retail management", "email + sms", "seo + ai search", "creative strategy", "launch strategy + setup"). Use the same name for the same concept across periods.
+- Optional items: Quotient quotes often list items with checkboxes the client ticks ("Not selected", "Options selected 0 of 3", "Total $0.00"). While the quote is not accepted yet, count every offered option at its price: that is the value on the table, and a $0.00 total only means nothing is ticked yet. If the options are alternatives (pick one of several packages), count only the recommended one, else the first. Once the quote is accepted, count only what was selected and list the rest under "excluded". Say in notes when you counted options that aren't ticked.
+- amount is the line's full money over the engagement. A price per month that repeats N months is amount = price x N (e.g. "$3,000 per month (for 12 months)" is 36000, recurring, termMonths 12); per quarter, price x number of quarters.
 - billing: "one_time" for setup, launch, build, audit or project fees that happen once; "recurring" for ongoing monthly or quarterly management.
 - period: the period or phase the amount belongs to (e.g. "December 2026", "Q1 2027"), or null.
-- termMonths: the engagement length in months if stated (e.g. 12), else null. quoteTotal: the agency total of the quote.
+- termMonths: the engagement length in months if stated (e.g. 12), else null. quoteTotal: the agency total of what you counted (one-time plus recurring over the term), not the $0.00 an unticked quote shows.
 - The concepts must add up to the agency total (rounding of instalments aside). Say so in notes if they don't.
 - For every distinct concept that is NOT in the known rules list, suggest how it splits across these service lines (percentages adding to 100): ${SERVICES.join(", ")}. A combined concept like "media + retail management" splits evenly across the lines it names (50/50 Paid Media / Retail Media) unless the quote gives the parts. A setup or strategy concept splits across the lines whose work it sets up.`;
 
@@ -227,3 +229,9 @@ export type ScopeAnswer = {
   suggestedSplits: SuggestedSplit[];
   notes: string | null;
 };
+
+/** The quote number printed on a Quotient PDF ("QUOTE NUMBER\n536" / "Quote #536"), or null. */
+export function quoteNumberFromText(text: string): string | null {
+  const m = text.match(/quote\s*(?:number|no\.?|#)\s*:?\s*#?\s*(\d{1,7})\b/i);
+  return m ? m[1] : null;
+}

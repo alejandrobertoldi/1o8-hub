@@ -43,7 +43,7 @@ import {
 import { ImportDialog } from "./import-dialog";
 import { MoveDialog, type MoveBody, type PendingMove } from "./move-dialog";
 import { ServicePipeline, WinLoss } from "./service-pipeline";
-import { MissingQuotes, missingQuote } from "./missing-quotes";
+import { MissingQuotes, missingQuote, WaitingQuotes, waitingQuote } from "./missing-quotes";
 import { QuoteQuestions } from "./quote-questions";
 import { ScopeRules } from "./scope-rules";
 import { whenLabel } from "./activity-log";
@@ -298,6 +298,7 @@ export function PipelineBoard() {
       ) : (
         <div className="space-y-6">
           <MissingQuotes deals={opps} onOpen={(o) => setEditing(o)} />
+          <WaitingQuotes deals={opps} onOpen={(o) => setEditing(o)} />
           <QuotesToLink deals={all} />
 
           <div className="flex flex-wrap items-center gap-2">
@@ -764,6 +765,14 @@ function Card({
             : ""}: {o.lastActivity.summary}
         </p>
       )}
+      {(() => {
+        const w = waitingQuote(o);
+        return w ? (
+          <p className="mt-1.5 text-[11px] font-semibold text-orange-600" title="Sent long ago, not accepted or declined: follow up">
+            Quote #{w.quote.quoteNumber} waiting {w.days} days
+          </p>
+        ) : null;
+      })()}
       {missingQuote(o) && (
         <p className="mt-1.5 text-[11px] font-semibold text-amber-600" title="Link its Quotient quote, or move the deal back">
           No Quotient quote linked

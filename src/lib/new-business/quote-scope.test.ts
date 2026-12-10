@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conceptKey, normalizeSplits, scopeFees, textHash, webhookQuoteText, type ConceptRule, type ScopeConcept } from "./quote-scope";
+import { conceptKey, normalizeSplits, quoteNumberFromText, scopeFees, textHash, webhookQuoteText, type ConceptRule, type ScopeConcept } from "./quote-scope";
 
 const rule = (label: string, splits: Record<string, number>): [string, ConceptRule] => [conceptKey(label), { key: conceptKey(label), label, splits, source: "manual" }];
 
@@ -86,5 +86,13 @@ describe("webhookQuoteText", () => {
     expect(t).toContain("Price: 6000 x 3 = 18000");
     expect(webhookQuoteText({ selected_items: [] })).toBeNull();
     expect(textHash("a")).not.toBe(textHash("b"));
+  });
+});
+
+describe("quoteNumberFromText", () => {
+  it("reads the number from a Quotient PDF header", () => {
+    expect(quoteNumberFromText("FOR\nMassa Pizza Company\nQUOTE NUMBER\n536\nDATE\nOctober 2, 2026")).toBe("536");
+    expect(quoteNumberFromText("Quote #552: Merkato")).toBe("552");
+    expect(quoteNumberFromText("No number here")).toBeNull();
   });
 });

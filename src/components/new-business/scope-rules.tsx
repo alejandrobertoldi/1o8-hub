@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sparkles, SplitSquareHorizontal } from "lucide-react";
+import { FileUp, Sparkles, SplitSquareHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SERVICES } from "@/lib/new-business";
@@ -53,6 +53,28 @@ export function ScopeRules() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState<string | null>(null);
+  /** Reads several Quotient quote PDFs one after the other; each finds its quote by the number printed on it. */
+  const readPdfs = async (files: File[]) => {
+    let ok = 0;
+    const failed: string[] = [];
+    for (const [i, f] of files.entries()) {
+      setReading(`Reading ${i + 1} of ${files.length}: ${f.name}`);
+      const body = new FormData();
+      body.append("file", f);
+      const res = await fetch("/api/new-business/scope-pdf", { method: "POST", body }).catch(() => null);
+      const json = res ? await res.json().catch(() => ({})) : {};
+      if (res?.ok) ok++;
+      else failed.push(`${f.name}: ${json.error ?? "failed"}`);
+    }
+    setReading(null);
+    qc.invalidateQueries({ queryKey: ["new-business-scope-rules"] });
+    qc.invalidateQueries({ queryKey: ["new-business"] });
+    if (ok) toast.success(`Read ${ok} quote${ok === 1 ? "" : "s"}`);
+    for (const f of failed) toast.error(f, { duration: 10000 });
+  };
+
   const rules = data?.rules ?? [];
   const toCheck = rules.filter((r) => r.source !== "manual").length;
   const open = (r: Rule) => {
@@ -70,6 +92,28 @@ export function ScopeRules() {
           Claude reads each quote&apos;s fees by concept; each concept splits across service lines here.
         </span>
         {toCheck > 0 && <span className="text-xs font-semibold text-amber-600">{toCheck} to confirm</span>}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/pdf"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = "";
+            if (files.length) void readPdfs(files);
+          }}
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto"
+          disabled={!!reading}
+          title="Download the quotes as PDF from Quotient and pick them all here; each one finds its quote by its number"
+          onClick={() => fileRef.current?.click()}
+        >
+          <FileUp className="size-3.5" /> {reading ?? "Read quote PDFs"}
+        </Button>
       </header>
       {isLoading ? (
         <p className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>
