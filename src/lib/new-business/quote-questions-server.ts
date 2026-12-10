@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { newBusinessOpportunities, newBusinessQuoteEvents, newBusinessQuotes, users } from "@/lib/db/schema";
+import { newBusinessActivity, newBusinessOpportunities, newBusinessQuoteEvents, newBusinessQuotes, users } from "@/lib/db/schema";
 import { escapeHtml, MONTHLY_REPORT_STAFF_FROM, sendResendEmail } from "@/lib/email";
 import { canUseNewBusiness } from ".";
 import { quoteHref } from "./quotient";
@@ -127,4 +127,50 @@ export async function notifyQuestion(eventId: string) {
   } catch (err) {
     console.error("[quotient] question email", eventId, err);
   }
+}
+
+/**
+ * A deal in Proposal sent / Contract sent with no Quotient quote linked: asks
+ * its owner (by email) to link the quote or move the deal back, and logs it
+ * on the deal.
+ */
+export async function askOwnerForQuote(dealId: string, asker: { id: string; name: string | null; email: string | null }) {
+  const [d] = await db
+    .select({ name: newBusinessOpportunities.prospectName, stage: newBusinessOpportunities.stage, ownerEmail: users.email, ownerName: users.name })
+    .from(newBusinessOpportunities)
+    .leftJoin(users, eq(users.id, newBusinessOpportunities.ownerId))
+    .where(eq(newBusinessOpportunities.id, dealId))
+    .limit(1);
+  if (!d) return { ok: false as const, error: "Deal not found" };
+  if (!d.ownerEmail) return { ok: false as const, error: "The deal has no owner. Set one first." };
+  const stage = d.stage === "contract_sent" ? "Contract sent" : "Proposal sent";
+  const subject = `${d.name}: which Quotient quote goes with this deal?`;
+  const link = `${appUrl()}/new-business`;
+  const lead = `${d.name} is in ${stage} on the New Business board, but no Quotient quote is linked to it.`;
+  const ask = "Please link its quote (New Business → Quotes to link → pick the deal), or, if no quote went out yet, move the deal back to the stage it's really at.";
+  const text = `Hi ${(d.ownerName ?? "").split(" ")[0] || "there"},\n\n${lead}\n${ask}\n\n${link}${asker.name ? `\n\nAsked by ${asker.name} from the 1o8 Hub.` : ""}`;
+  const html = `
+    <div style="font-family: Inter, Arial, sans-serif; color: #2C2B35; max-width: 560px;">
+      <div style="background: #2C2B35; color: #F7BF1D; padding: 16px 24px; border-radius: 12px 12px 0 0; font-weight: 700;">New Business · quote missing</div>
+      <div style="background: #F4F4F2; padding: 24px; border-radius: 0 0 12px 12px;">
+        <p style="margin: 0 0 12px; font-size: 15px;">Hi ${escapeHtml((d.ownerName ?? "").split(" ")[0] || "there")}, <b>${escapeHtml(d.name)}</b> is in <b>${stage}</b> on the New Business board, but no Quotient quote is linked to it.</p>
+        <p style="margin: 0 0 16px; font-size: 14px;">${escapeHtml(ask)}</p>
+        <a href="${link}" style="display: inline-block; background: #F7BF1D; color: #2C2B35; font-weight: 600; text-decoration: none; padding: 10px 18px; border-radius: 8px;">Open New Business</a>
+        ${asker.name ? `<p style="margin: 16px 0 0; font-size: 12px; color: #817F8A;">Asked by ${escapeHtml(asker.name)} from the 1o8 Hub.</p>` : ""}
+      </div>
+    </div>`;
+  let sent = false;
+  if (process.env.VERCEL_ENV !== "production") console.info(`[new-business] (not sent outside production) "${subject}" → ${d.ownerEmail}\n${text}`);
+  else {
+    const r = await sendResendEmail({ to: [d.ownerEmail], subject, html, text, from: MONTHLY_REPORT_STAFF_FROM, ...(asker.email ? { replyTo: asker.email } : {}) });
+    sent = r.ok;
+    if (!r.ok) return { ok: false as const, error: "The email service refused it" };
+  }
+  await db.insert(newBusinessActivity).values({
+    opportunityId: dealId,
+    by: asker.id,
+    kind: "edit",
+    note: `Asked ${d.ownerName ?? d.ownerEmail} which Quotient quote goes with this deal (none linked while in ${stage}).`,
+  });
+  return { ok: true as const, to: d.ownerName ?? d.ownerEmail, sent };
 }

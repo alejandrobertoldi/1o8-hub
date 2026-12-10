@@ -601,6 +601,7 @@ export function activitySummary(a: { kind: string; fromStage: string | null; toS
   if (a.kind === "created") return "Deal created";
   if (a.kind === "stage")
     return `${a.fromStage ? stageLabel(a.fromStage) : "?"} → ${stageLabel(a.toStage ?? "")}${a.note ? `: ${a.note}` : ""}`;
+  if (!a.changes.length && a.note) return a.note;
   return `Updated ${a.changes.map((c) => c.label).join(", ")}`;
 }
 
