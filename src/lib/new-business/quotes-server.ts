@@ -531,12 +531,13 @@ export async function refreshDealServiceFees(dealIds?: string[]) {
     const scope = (pick?.scope ?? null) as QuoteScope | null;
     if (!scope?.concepts?.length) continue;
     const [deal] = await db
-      .select({ services: newBusinessOpportunities.services, termMonths: newBusinessOpportunities.termMonths })
+      .select({ services: newBusinessOpportunities.services })
       .from(newBusinessOpportunities)
       .where(eq(newBusinessOpportunities.id, dealId))
       .limit(1);
     if (!deal) continue;
-    const r = scopeFees(scope, rules, deal.termMonths ?? 12);
+    // The quote's own term; otherwise 12 (not the deal's, which another quote may have set).
+    const r = scopeFees(scope, rules, 12);
     const services = [...new Set([...(deal.services ?? []), ...Object.keys(r.fees)])];
     await db
       .update(newBusinessOpportunities)

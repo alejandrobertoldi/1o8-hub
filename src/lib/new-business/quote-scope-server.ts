@@ -36,7 +36,8 @@ export async function readQuoteScope(quoteId: string, source: Source, actor: Act
   if (!cfg.enabled) throw new ScopeReadError("Quote scope reading is switched off in Admin → Configuration.");
   if (!process.env.ANTHROPIC_API_KEY) throw new ScopeReadError("ANTHROPIC_API_KEY is not set.");
 
-  const hash = textHash(source.kind === "pdf" ? source.base64 : source.text);
+  // The instructions are part of the hash: when they change, the same quote is read again.
+  const hash = textHash(SCOPE_SYSTEM + (source.kind === "pdf" ? source.base64 : source.text));
   const prev = q.scope as QuoteScope | null;
   if (prev?.textHash === hash) return { scope: prev, cached: true };
 
