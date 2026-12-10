@@ -4,7 +4,7 @@
  * across service lines (configurable rules, e.g. media + retail → 50 % Paid
  * Media / 50 % Retail Media). Pure: prompt, schema and the maths.
  */
-import { SERVICES, type ServiceFees } from ".";
+import { canonicalService, SERVICES, type ServiceFees } from ".";
 
 export type ScopeConcept = {
   /** As the quote words it, e.g. "media + retail management". */
@@ -48,7 +48,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 /** Keeps known service lines with a positive share and scales them to 100. */
 export function normalizeSplits(splits: { service: string; pct: number }[] | Splits): Splits | null {
-  const pairs = Array.isArray(splits) ? splits.map((s) => [s.service, s.pct] as const) : Object.entries(splits);
+  const pairs = (Array.isArray(splits) ? splits.map((s) => [s.service, s.pct] as const) : Object.entries(splits)).map(([s, p]) => [canonicalService(s), p] as const);
   const known = pairs.filter(([s, p]) => (SERVICES as readonly string[]).includes(s) && Number.isFinite(p) && p > 0);
   const sum = known.reduce((a, [, p]) => a + p, 0);
   if (!sum) return null;
@@ -153,7 +153,8 @@ Rules:
 - period: the period or phase the amount belongs to (e.g. "December 2026", "Q1 2027"), or null.
 - termMonths: the engagement length in months if stated (e.g. 12), else null. quoteTotal: the agency total of what you counted (one-time plus recurring over the term), not the $0.00 an unticked quote shows.
 - The concepts must add up to the agency total (rounding of instalments aside). Say so in notes if they don't.
-- For every distinct concept that is NOT in the known rules list, suggest how it splits across these service lines (percentages adding to 100): ${SERVICES.join(", ")}. A combined concept like "media + retail management" splits evenly across the lines it names (50/50 Paid Media / Retail Media) unless the quote gives the parts. A setup or strategy concept splits across the lines whose work it sets up.`;
+- For every distinct concept that is NOT in the known rules list, suggest how it splits across these service lines (percentages adding to 100): ${SERVICES.join(", ")}. A combined concept like "media + retail management" splits evenly across the lines it names (50/50 Paid Media / Retail Media) unless the quote gives the parts. A setup or strategy concept splits across the lines whose work it sets up.
+- Service lines: photography of any kind (product photos, lifestyle or campaign photo shoots, photo libraries) is "Creative Photo"; other creative work (campaign ideation and creative direction, video, graphic design, ad creative) is "Creative". Affiliate, creator and influencer programs are "Organic Social".`;
 
 export function scopePrompt(quoteText: string, knownConcepts: string[]): string {
   return [

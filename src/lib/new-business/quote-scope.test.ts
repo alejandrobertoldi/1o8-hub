@@ -96,3 +96,9 @@ describe("quoteNumberFromText", () => {
     expect(quoteNumberFromText("No number here")).toBeNull();
   });
 });
+
+describe("renamed service lines", () => {
+  it("maps Creative Dev and Affiliate to their new lines", () => {
+    expect(normalizeSplits({ "Creative Dev": 50, Affiliate: 25, "Organic Social": 25 })).toEqual({ Creative: 50, "Organic Social": 50 });
+  });
+});

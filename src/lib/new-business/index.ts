@@ -113,13 +113,35 @@ export const SERVICES = [
   "Organic Social",
   "Web Design",
   "Web Dev",
-  "Creative Dev",
+  "Creative",
+  "Creative Photo",
   "Branding",
   "Production Art",
-  "Affiliate",
   "Content",
   "Strategy",
 ] as const;
+
+/** Service lines that were renamed or merged, old name → current one. */
+export const LEGACY_SERVICES: Record<string, string> = {
+  "Creative Dev": "Creative",
+  Affiliate: "Organic Social",
+};
+export const canonicalService = (s: string) => LEGACY_SERVICES[s] ?? s;
+
+/** Deal services with old names mapped to current ones, no repeats. */
+export const canonicalServices = (list: string[]) => [...new Set(list.map(canonicalService))];
+
+/** Fees per line with old line names folded into current ones. */
+export function canonicalServiceFees(fees: ServiceFees): ServiceFees {
+  const out: ServiceFees = {};
+  for (const [k, v] of Object.entries(fees)) {
+    const key = canonicalService(k);
+    const prev = out[key];
+    const add = (a: number | null | undefined, b: number | null | undefined) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+    out[key] = prev ? { monthly: add(prev.monthly, v.monthly), oneTime: add(prev.oneTime, v.oneTime) } : v;
+  }
+  return out;
+}
 
 export const SCOPE_CATEGORIES = [
   "A 75K",

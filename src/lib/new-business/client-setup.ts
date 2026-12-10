@@ -57,9 +57,9 @@ const SERVICE_MAP: Record<string, string[]> = {
   "Organic Social": ["Organic Social"],
   "Web Design": ["Website Design"],
   "Web Dev": ["Website"],
-  "Creative Dev": ["Photo/Video"],
+  Creative: ["Photo/Video"],
+  "Creative Photo": ["Photo/Video"],
   Branding: ["Brand"],
-  Affiliate: ["Affiliate"],
   Content: ["Blogs"],
   Strategy: ["Strategy"],
 };

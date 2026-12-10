@@ -8,7 +8,7 @@ import {
   newBusinessQuotes,
   type NewBusinessQuote,
 } from "@/lib/db/schema";
-import { normalizeStage, opportunitySchema, type QuoteSummary } from ".";
+import { canonicalServices, normalizeStage, opportunitySchema, type QuoteSummary } from ".";
 import {
   isAcceptedStatus,
   isDeclinedStatus,
@@ -32,7 +32,7 @@ import {
   parseItemsExport,
   pickValueQuote,
 } from "./quote-items";
-import { conceptKey, scopeFees, type ConceptRule, type QuoteScope, type Splits } from "./quote-scope";
+import { conceptKey, normalizeSplits, scopeFees, type ConceptRule, type QuoteScope, type Splits } from "./quote-scope";
 
 const num = (v: string | null) => (v == null ? null : Number(v));
 const money = (v: number | null) => (v == null ? null : String(v));
@@ -505,7 +505,7 @@ export async function scopeRules(): Promise<Map<string, ConceptRule>> {
   try {
     const rows = await db.select().from(newBusinessScopeRules);
     return new Map(
-      rows.map((r) => [r.key, { key: r.key, label: r.label, splits: r.splits as Splits, source: r.source === "ai" ? ("ai" as const) : ("manual" as const) }]),
+      rows.map((r) => [r.key, { key: r.key, label: r.label, splits: normalizeSplits(r.splits as Splits) ?? {}, source: r.source === "ai" ? ("ai" as const) : ("manual" as const) }]),
     );
   } catch {
     return new Map();
@@ -538,7 +538,7 @@ export async function refreshDealServiceFees(dealIds?: string[]) {
     if (!deal) continue;
     // The quote's own term; otherwise 12 (not the deal's, which another quote may have set).
     const r = scopeFees(scope, rules, 12);
-    const services = [...new Set([...(deal.services ?? []), ...Object.keys(r.fees)])];
+    const services = canonicalServices([...(deal.services ?? []), ...Object.keys(r.fees)]);
     await db
       .update(newBusinessOpportunities)
       .set({
