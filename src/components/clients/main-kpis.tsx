@@ -41,32 +41,57 @@ export function KpiDataSources({
   onSave: (field: string, value: string) => Promise<void>;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 text-xs">
-      <SourcePicker
-        label="GA4"
-        value={String(rawData[GA4_PROPERTY_FIELD] ?? "")}
-        readOnly={readOnly}
-        onSave={(v) => onSave(GA4_PROPERTY_FIELD, v)}
-        endpoint="/api/kpi/properties"
-        queryKey="ga4-properties"
-        notConnected="Connect GA4 in Sync & Export → KPIs"
-        fallbackName={(id) => `Property ${id}`}
-        tone="border-orange-500/30 bg-orange-500/10 text-orange-400"
-      />
-      <ShopifyStore clientIdCode={clientIdCode} value={String(rawData.ShopifyStore ?? "")} readOnly={readOnly} onSave={onSave} />
-      <SourcePicker
-        label="Meta"
-        value={String(rawData[META_AD_ACCOUNT_FIELD] ?? "")}
-        readOnly={readOnly}
-        onSave={(v) => onSave(META_AD_ACCOUNT_FIELD, v)}
-        endpoint="/api/kpi/meta-accounts"
-        queryKey="meta-accounts"
-        notConnected="Connect Meta in Sync & Export → KPIs"
-        fallbackName={(id) => `act_${id}`}
-        tone="border-sky-500/30 bg-sky-500/10 text-sky-400"
-      />
-      <KlaviyoKey clientIdCode={clientIdCode} readOnly={readOnly} />
-      <GoogleAdsAccount value={String(rawData[GOOGLE_ADS_FIELD] ?? "")} readOnly={readOnly} onSave={onSave} />
+    <div className="grid overflow-hidden rounded-lg border border-border/50 text-xs lg:grid-cols-2">
+      <SourceRow name="GA4" what="Sessions, conversion rate, site revenue">
+        <SourcePicker
+          showLabel={false}
+          label="GA4"
+          value={String(rawData[GA4_PROPERTY_FIELD] ?? "")}
+          readOnly={readOnly}
+          onSave={(v) => onSave(GA4_PROPERTY_FIELD, v)}
+          endpoint="/api/kpi/properties"
+          queryKey="ga4-properties"
+          notConnected="Connect GA4 in Sync & Export → KPIs"
+          fallbackName={(id) => `Property ${id}`}
+          tone="border-orange-500/30 bg-orange-500/10 text-orange-400"
+        />
+      </SourceRow>
+      <SourceRow name="Shopify" what="Net sales, orders, new customers">
+        <ShopifyStore showLabel={false} clientIdCode={clientIdCode} value={String(rawData.ShopifyStore ?? "")} readOnly={readOnly} onSave={onSave} />
+      </SourceRow>
+      <SourceRow name="Meta Ads" what="Spend, ROAS, purchases">
+        <SourcePicker
+          showLabel={false}
+          label="Meta"
+          value={String(rawData[META_AD_ACCOUNT_FIELD] ?? "")}
+          readOnly={readOnly}
+          onSave={(v) => onSave(META_AD_ACCOUNT_FIELD, v)}
+          endpoint="/api/kpi/meta-accounts"
+          queryKey="meta-accounts"
+          notConnected="Connect Meta in Sync & Export → KPIs"
+          fallbackName={(id) => `act_${id}`}
+          tone="border-sky-500/30 bg-sky-500/10 text-sky-400"
+        />
+      </SourceRow>
+      <SourceRow name="Google Ads" what="Spend, clicks, conversions">
+        <GoogleAdsAccount showLabel={false} value={String(rawData[GOOGLE_ADS_FIELD] ?? "")} readOnly={readOnly} onSave={onSave} />
+      </SourceRow>
+      <SourceRow name="Klaviyo" what="Email revenue, flows, engagement">
+        <KlaviyoKey showLabel={false} clientIdCode={clientIdCode} readOnly={readOnly} />
+      </SourceRow>
+    </div>
+  );
+}
+
+/** One data source: its name and what it feeds on the left, its account / connection on the right. */
+function SourceRow({ name, what, children }: { name: string; what: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-12 items-center gap-3 border-b border-border/30 px-3 py-2 lg:odd:border-r">
+      <div className="w-36 shrink-0">
+        <div className="text-[13px] font-semibold text-foreground">{name}</div>
+        <div className="text-[11px] leading-tight text-muted-foreground">{what}</div>
+      </div>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }
@@ -209,8 +234,11 @@ function SourcePicker({
         )
       ) : (
         <Select value="" onValueChange={(v) => v && save([...ids, v])}>
-          <SelectTrigger size="sm" className="h-7 w-40 text-xs">
-            <SelectValue placeholder={ids.length ? "Add another…" : `Pick ${label}…`} />
+          <SelectTrigger
+            size="sm"
+            className={cn("h-7 text-xs", ids.length ? "w-auto gap-1 border-dashed bg-transparent text-muted-foreground shadow-none dark:bg-transparent" : "w-44")}
+          >
+            <SelectValue placeholder={ids.length ? "+ Add" : `Pick ${label}…`} />
           </SelectTrigger>
           <SelectContent>
             {options
@@ -272,10 +300,10 @@ export function ShopifyStore({
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {showLabel && <span className="text-muted-foreground">Shopify</span>}
-      <span className="w-44">
+      <span className="w-56">
         <EditableCell field="ShopifyStore" value={value} readOnly={readOnly} onSave={onSave} type="text" />
       </span>
-      {!value.trim() && !readOnly && <span className="text-muted-foreground">Add the store&apos;s brand.myshopify.com (or admin URL) to connect it</span>}
+      {!value.trim() && !readOnly && <span className="text-muted-foreground">Add the store&apos;s .myshopify.com domain (Shopify admin → Settings → Domains)</span>}
       {value.trim() && data && !data.shop && <span className="text-orange-400">Use the brand.myshopify.com domain</span>}
       {data?.shop && data.connected && <span className="text-emerald-500">Connected</span>}
       {data?.shop && !data.connected && !readOnly && keys && (
