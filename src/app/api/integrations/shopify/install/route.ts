@@ -25,6 +25,8 @@ export async function GET(req: NextRequest) {
   if (params.has("hmac") && !verifyShopifyHmac(params, app.clientSecret)) return NextResponse.json({ error: "Invalid Shopify signature" }, { status: 401 });
   const state = randomBytes(16).toString("hex");
   const res = NextResponse.redirect(shopifyAuthorizeUrl(shop, req.nextUrl.origin, state, app.clientId));
-  res.cookies.set(SHOPIFY_STATE_COOKIE, state, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/api/integrations/shopify" });
+  // The shop asked for rides along: Shopify may answer with the store's real
+  // myshopify domain (an admin handle like "drinksoulopop" isn't always it).
+  res.cookies.set(SHOPIFY_STATE_COOKIE, `${state}|${shop}`, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/api/integrations/shopify" });
   return res;
 }

@@ -3,7 +3,8 @@ import { getAuthSession } from "@/lib/auth-db";
 import { hasAdminPowers } from "@/lib/roles";
 import { db } from "@/lib/db";
 import { aac } from "@/lib/db/schema";
-import { SHOPIFY_STATE_COOKIE, connectShopify, normalizeShop, shopifyApp, verifyShopifyHmac } from "@/lib/kpi/shopify";
+import { eq } from "drizzle-orm";
+import { SHOPIFY_STATE_COOKIE, connectShopify, deleteShopifyApp, hasOwnShopifyApp, normalizeShop, saveShopifyApp, shopifyApp, verifyShopifyHmac } from "@/lib/kpi/shopify";
 
 /** GET — Shopify's OAuth redirect: verify, store the store's token, back to the client's profile. */
 export async function GET(req: NextRequest) {
@@ -22,7 +23,25 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(back);
   };
   if (!shop || !code || !state) return fail("missing shop/code/state", "missing_params");
-  if (state !== req.cookies.get(SHOPIFY_STATE_COOKIE)?.value) return fail("state mismatch", "expired");
+  const [cookieState, askedShop] = (req.cookies.get(SHOPIFY_STATE_COOKIE)?.value ?? "").split("|");
+  if (state !== cookieState) return fail("state mismatch", "expired");
+  // Connect asked for one domain but Shopify answered with the store's real one
+  // (the profile had the admin handle): move the app keys and the profile's
+  // store to the real domain, which is the one the Admin API answers on.
+  const asked = normalizeShop(askedShop);
+  if (asked && asked !== shop && !(await hasOwnShopifyApp(shop))) {
+    const askedApp = await shopifyApp(asked);
+    if (askedApp && verifyShopifyHmac(params, askedApp.clientSecret)) {
+      await saveShopifyApp(shop, askedApp, session.user.id);
+      await deleteShopifyApp(asked);
+      const rows = await db.select({ code: aac.clientIdCode, raw: aac.rawData }).from(aac);
+      for (const r of rows) {
+        const raw = r.raw && typeof r.raw === "object" ? (r.raw as Record<string, string>) : null;
+        if (raw && normalizeShop(raw.ShopifyStore) === asked)
+          await db.update(aac).set({ rawData: { ...raw, ShopifyStore: shop } }).where(eq(aac.clientIdCode, r.code));
+      }
+    }
+  }
   const app = await shopifyApp(shop);
   if (!app) return fail("no app", "no_app");
   if (!verifyShopifyHmac(params, app.clientSecret)) return fail("bad hmac", "bad_secret");
