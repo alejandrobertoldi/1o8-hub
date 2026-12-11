@@ -138,10 +138,23 @@ async function shopifyql(shop: string, ql: string): Promise<{ table: QlTable | n
     data?: { shopifyqlQuery?: { tableData: QlTable | null; parseErrors: unknown } | null };
     errors?: { message: string }[];
   };
-  if (!res.ok || json.errors?.length) throw new Error(`Shopify: ${json.errors?.[0]?.message ?? `HTTP ${res.status}`}`);
+  if (!res.ok || json.errors?.length) {
+    const msg = json.errors?.[0]?.message ?? `HTTP ${res.status}`;
+    // "Access denied" lists every requirement; the scopes the token really has say which one is missing.
+    const granted = /access denied/i.test(msg) ? await grantedScopes(shop).catch(() => null) : null;
+    throw new Error(`Shopify: ${msg}${granted ? ` [This store granted: ${granted.join(", ") || "nothing"}]` : ""}`);
+  }
   const r = json.data?.shopifyqlQuery;
   const errs = r?.parseErrors;
   return { table: r?.tableData ?? null, parseErrors: Array.isArray(errs) ? errs.map(String) : errs ? [String(errs)] : [] };
+}
+
+/** The access scopes the store's token actually has (Shopify's access_scopes endpoint). */
+async function grantedScopes(shop: string): Promise<string[]> {
+  const res = await fetch(`https://${shop}/admin/oauth/access_scopes.json`, { headers: { "X-Shopify-Access-Token": await accessToken(shop) } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = (await res.json()) as { access_scopes?: { handle: string }[] };
+  return (json.access_scopes ?? []).map((a) => a.handle).sort();
 }
 
 const SALES_METRICS = ["gross_sales", "discounts", "returns", "net_sales", "orders"];
