@@ -66,7 +66,16 @@
         <div class="step-num">3</div>
         <div class="step-body">
           <div class="step-title">Release the version</div>
-          <div class="step-desc">Click <strong>Release</strong> so the configuration above becomes the app's active version.</div>
+          <div class="step-desc">
+            Click <strong>Release</strong> so the configuration above becomes the app's active version.
+            Then set the <strong>IP allowlist</strong> (Shopify requires it for apps installed on stores outside 1o8's organization; without it the install shows <em>"IP allowlist required"</em>):
+            <ul>
+              <li>App &rarr; <strong>Settings</strong> &rarr; <strong>IP allowlist</strong> &rarr; <strong>Manage</strong>.</li>
+              <li><strong>Networks (ASN):</strong> <code>16509</code> and <code>14618</code> (Amazon / AWS, where the hub's Vercel functions run; their IPs change, so a fixed IP list doesn't work).</li>
+              <li><strong>Limit ASNs to countries:</strong> United States.</li>
+              <li>Turn on <strong>Enforce IP allowlist</strong> and <strong>Save</strong>. After the store is connected, <strong>Run test</strong> (against recent traffic) should show nothing blocked.</li>
+            </ul>
+          </div>
         </div>
       </div>
     </div>
@@ -134,6 +143,7 @@
       <tr><td>"Add …'s app client ID and secret on the client's profile first"</td><td>Same as above: the keys were never saved for this store.</td></tr>
       <tr><td>Back on Sync &amp; Export with <em>shopify=failed</em></td><td>Usually wrong keys (from another store's app), scopes that don't match step 2, or the redirect URL is missing. Fix the app, <strong>Replace app keys</strong> if needed, and click <strong>Connect</strong> again.</td></tr>
       <tr><td>Shopify says the installation link is invalid</td><td>The app's custom distribution is for a different store. Create a new app for this store (a distribution can't be changed).</td></tr>
+      <tr><td>"IP allowlist required" when installing</td><td>The app has no IP allowlist. Set it up as in step 3 (ASNs 16509 and 14618, United States, enforce), then install again.</td></tr>
       <tr><td>403 Forbidden in the Dev Dashboard</td><td>Your Shopify user lacks <strong>App development</strong> / <strong>Distribution</strong> in the 1o8 organization. Ask an org admin.</td></tr>
       <tr><td>Connected, but numbers look off</td><td>Run <strong>Sync now</strong> and compare against Shopify's <em>Net sales</em> report for the same month and time zone. Report any gap with the client code and month.</td></tr>
     </tbody>
