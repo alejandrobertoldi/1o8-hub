@@ -129,3 +129,35 @@ export async function recordSyncState(result: { ok: true; open: number } | { ok:
     : { id: 1, lastAttemptAt: now, lastError: result.error.slice(0, 2000) };
   await db.insert(asanaSyncState).values(values).onConflictDoUpdate({ target: asanaSyncState.id, set: values });
 }
+
+/** Anyone on the team may run the Asana sync by hand once per hour (shared across all users). */
+export const MANUAL_SYNC_COOLDOWN_MIN = 60;
+/** After a failed run, the button opens again sooner so a fix can be checked. */
+export const MANUAL_SYNC_RETRY_MIN = 10;
+
+/** When the next manual sync is allowed, from the last attempt (any source: cron, admin, button). */
+export function nextManualSyncAt(s: { lastAttemptAt: Date | null; lastSuccessAt: Date | null; lastError: string | null }): Date | null {
+  if (!s.lastAttemptAt) return null;
+  const failed = !!s.lastError && (!s.lastSuccessAt || s.lastSuccessAt < s.lastAttemptAt);
+  return new Date(s.lastAttemptAt.getTime() + (failed ? MANUAL_SYNC_RETRY_MIN : MANUAL_SYNC_COOLDOWN_MIN) * 60_000);
+}
+
+/**
+ * Atomically claims the shared manual-sync slot: stamps last_attempt_at only if
+ * the cooldown has passed, so two people pressing at once can't both run it.
+ * Returns null when claimed, or the time the next sync is allowed.
+ */
+export async function claimManualSync(): Promise<Date | null> {
+  const claimed = await db.execute(sql`
+    INSERT INTO asana_sync_state (id, last_attempt_at) VALUES (1, now())
+    ON CONFLICT (id) DO UPDATE SET last_attempt_at = now()
+    WHERE asana_sync_state.last_attempt_at IS NULL
+       OR asana_sync_state.last_attempt_at < now() - make_interval(mins => CASE
+            WHEN asana_sync_state.last_error IS NOT NULL
+             AND (asana_sync_state.last_success_at IS NULL OR asana_sync_state.last_success_at < asana_sync_state.last_attempt_at)
+            THEN ${MANUAL_SYNC_RETRY_MIN}::int ELSE ${MANUAL_SYNC_COOLDOWN_MIN}::int END)
+    RETURNING id`);
+  if (claimed.length) return null;
+  const [row] = await db.select().from(asanaSyncState).where(eq(asanaSyncState.id, 1)).limit(1);
+  return (row && nextManualSyncAt(row)) ?? new Date(Date.now() + MANUAL_SYNC_COOLDOWN_MIN * 60_000);
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/onboarding/create-asana-project", () => ({ asanaFetch: vi.fn() }));
-import { runAsanaSync, type AsanaSyncDeps } from "./asana-sync";
+import { nextManualSyncAt, runAsanaSync, type AsanaSyncDeps } from "./asana-sync";
 import type { AsanaApiTask, AsanaTaskRow } from "./asana-map";
 
 const task = (gid: string, assigneeEmail: string | null = "a@marketfoundry.agency"): AsanaApiTask => ({
@@ -68,5 +68,19 @@ describe("runAsanaSync", () => {
     const res = await runAsanaSync({ ...d, knownClientCodes: async () => new Set(["KSS"]), linkClientProjects: link });
     expect(link).toHaveBeenCalledWith(new Map([["KSS", "kss-main"]]));
     expect(res.linked).toBe(1);
+  });
+});
+
+describe("nextManualSyncAt", () => {
+  const at = new Date("2026-12-11T15:00:00Z");
+  it("is null when never attempted", () => {
+    expect(nextManualSyncAt({ lastAttemptAt: null, lastSuccessAt: null, lastError: null })).toBeNull();
+  });
+  it("opens an hour after a successful run", () => {
+    expect(nextManualSyncAt({ lastAttemptAt: at, lastSuccessAt: at, lastError: null })?.toISOString()).toBe("2026-12-11T16:00:00.000Z");
+  });
+  it("opens after 10 minutes when the last run failed", () => {
+    const before = new Date("2026-12-11T12:00:00Z");
+    expect(nextManualSyncAt({ lastAttemptAt: at, lastSuccessAt: before, lastError: "boom" })?.toISOString()).toBe("2026-12-11T15:10:00.000Z");
   });
 });

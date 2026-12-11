@@ -62,7 +62,7 @@ export interface MyDashboardPayload {
   viewer: { id: string; canPickPerson: boolean };
   person: { id: string; name: string | null; email: string; image: string | null; /** False for people who don't log hours (no hours flag). */ logsTime: boolean };
   today: string;
-  sync: { lastSuccessAt: string | null; lastError: string | null; connected: boolean };
+  sync: { lastSuccessAt: string | null; lastError: string | null; connected: boolean; /** When the shared once-an-hour manual sync opens again. */ nextManualAt: string | null };
   tasks: Section<Record<TaskGroupKey, DashTask[]>>;
   dueStrip: Section<{ date: string; count: number }[]>;
   alerts: Section<DashAlert[]>;

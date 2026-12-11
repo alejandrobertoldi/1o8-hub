@@ -11,6 +11,7 @@ import { reportDueOn, STATUS_LABEL } from "@/lib/client-report/flow";
 import { lastCompletedPeriod, periodLabel } from "@/lib/client-report/period";
 import { dueStrip, groupTasks } from "./group-tasks";
 import { accountsForUser } from "./my-accounts";
+import { nextManualSyncAt } from "./asana-sync";
 import { assigneeKey } from "@/lib/readiness/match";
 import { blockedAlerts, clientReadinessAlerts, goLiveAlerts, lateAlerts, noDueDateAlert, rankAlerts, sowAlerts } from "./alerts";
 import { OPEN_REVIEW_STATUSES, generationFailedItems, reportsWaitingOn } from "./reviews";
@@ -265,7 +266,7 @@ export async function loadMyDashboard(personId: string, viewer: { id: string; ca
     viewer: { id: viewer.id, canPickPerson: viewer.canPick },
     person: { id: person.id, name: person.name, email: person.email, image: person.image, logsTime },
     today,
-    sync: { lastSuccessAt: syncRow?.lastSuccessAt?.toISOString() ?? null, lastError: syncState.error ?? syncRow?.lastError ?? null, connected: hasAsanaToken() },
+    sync: { lastSuccessAt: syncRow?.lastSuccessAt?.toISOString() ?? null, lastError: syncState.error ?? syncRow?.lastError ?? null, connected: hasAsanaToken(), nextManualAt: (syncRow && nextManualSyncAt(syncRow)?.toISOString()) ?? null },
     tasks: taskList.error ? { data: null, error: taskList.error } : trySection(() => groupTasks(tasks, today)),
     dueStrip: taskList.error ? { data: null, error: taskList.error } : trySection(() => dueStrip(tasks, today)),
     alerts,

@@ -1,5 +1,8 @@
 "use client";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { RefreshCw } from "lucide-react";
 import type { MyDashboardPayload } from "@/lib/my-dashboard/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { FlapClock } from "./flap-clock";
@@ -22,6 +25,39 @@ function greeting(): string {
 }
 
 
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** Manual Asana refresh: one run per hour shared by the whole team (the server enforces it). */
+function SyncAsanaButton({ nextAt }: { nextAt: string | null }) {
+  const qc = useQueryClient();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const sync = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/me/asana-sync", { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 429) throw new Error(`Asana was synced recently. Next sync at ${timeOf(body.nextAt)}.`);
+      if (!res.ok) throw new Error(body.error ?? "Asana sync failed");
+      return body as { open: number };
+    },
+    onSuccess: (r) => toast.success(`Asana synced: ${r.open} open tasks`),
+    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["me-dashboard"] }),
+  });
+  const locked = !!nextAt && Date.parse(nextAt) > now;
+  return (
+    <button type="button" onClick={() => sync.mutate()} disabled={locked || sync.isPending}
+      title={locked ? `Synced recently. Next sync at ${timeOf(nextAt!)} (once an hour for the whole team).` : "Pull the latest tasks from Asana"}
+      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors hover:border-brand disabled:cursor-not-allowed disabled:opacity-50">
+      <RefreshCw className={`size-3 ${sync.isPending ? "animate-spin" : ""}`} />
+      {sync.isPending ? "Syncing…" : locked ? `Sync Asana at ${timeOf(nextAt!)}` : "Sync Asana"}
+    </button>
+  );
+}
+
 export function HeaderStrip({ data, onFocus, picker }: { data: MyDashboardPayload; onFocus: (f: Focus) => void; picker?: ReactNode }) {
   const g = data.tasks.data;
   const counters: { key: Exclude<Focus, null>; label: string; value: number | null }[] = [
@@ -42,7 +78,10 @@ export function HeaderStrip({ data, onFocus, picker }: { data: MyDashboardPayloa
           <div>
             <div className="text-sm text-muted-foreground" suppressHydrationWarning>{greeting()}, {(data.person.name ?? data.person.email).split(/[ @]/)[0]}</div>
             <h2 className="text-2xl font-semibold">{data.person.name ?? data.person.email}</h2>
-            <span className={`text-xs ${sync.cls}`} title={data.sync.lastError ?? undefined}>{sync.label}</span>
+            <div className="flex items-center gap-2">
+              <span className={`text-xs ${sync.cls}`} title={data.sync.lastError ?? undefined}>{sync.label}</span>
+              {data.sync.connected && <SyncAsanaButton nextAt={data.sync.nextManualAt} />}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3">
