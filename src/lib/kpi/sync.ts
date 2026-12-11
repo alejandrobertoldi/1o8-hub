@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, max, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, max, notIlike, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aac, kpiDaily, kpiSyncRuns } from "@/lib/db/schema";
 import { MAIN_KPIS_FIELD, parseClientKpis, type ClientKpi } from "@/lib/clients/kpis";
@@ -34,7 +34,8 @@ async function clientSources(only?: string): Promise<ClientSources[]> {
     db
       .select({ code: aac.clientIdCode, raw: aac.rawData })
       .from(aac)
-      .where(only ? eq(aac.clientIdCode, only) : undefined),
+      // Inactive clients stop pulling data; a client named on purpose still syncs.
+      .where(only ? eq(aac.clientIdCode, only) : notIlike(aac.clientStatus, "inactive")),
     clientsWithKlaviyo(),
   ]);
   return rows.map((r) => {
@@ -85,7 +86,7 @@ async function store(code: string, source: string, rows: { day: string; metric: 
 
 export type KpiSyncReport = { clients: { code: string; source: string; days: number; error?: string }[] };
 
-/** Pulls every connected source for every client (or one) into kpi_daily, through yesterday. */
+/** Pulls every connected source for every non-inactive client (or one) into kpi_daily, through yesterday. */
 export async function syncKpis(trigger: string, only?: string, opts: { full?: boolean } = {}): Promise<KpiSyncReport> {
   const [run] = await db.insert(kpiSyncRuns).values({ trigger }).returning({ id: kpiSyncRuns.id });
   const yesterday = addDays(iso(new Date()), -1);
