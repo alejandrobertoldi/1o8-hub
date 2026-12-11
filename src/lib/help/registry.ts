@@ -51,6 +51,16 @@ export const HELP_GUIDES: HelpGuide[] = [
     version: "v1.0 · November 2026",
     metaNote: "5 sources · daily sync · read-only",
   },
+  {
+    slug: "shopify-connection",
+    title: "Connecting a Shopify Store",
+    subtitle: "1o8 — Internal Reference",
+    description:
+      "Step by step: create the store's own 1o8 Hub app in Shopify's Dev Dashboard, add its keys on the client's profile, connect and check the numbers.",
+    category: "processes",
+    version: "v1.0 · December 2026",
+    metaNote: "1 app per store · ~10 min · read-only",
+  },
 ];
 
 /**
@@ -89,6 +99,7 @@ export const HELP_TREE: HelpTreeSection[] = [
       { label: "Brand Guidelines", href: "/clients/brand-guidelines" },
       { label: "Client Reports", href: "/reports/monthly" },
       { label: "KPI Overview", href: "/reports/kpis", slug: "client-data-process" },
+      { label: "Connect a Shopify store", href: "/clients#shopify", slug: "shopify-connection" },
       { label: "Case Studies", href: "/case-studies" },
       { label: "Client Portal", href: "/portal" },
     ],

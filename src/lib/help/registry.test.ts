@@ -25,6 +25,11 @@ describe("help registry", () => {
     const clients = HELP_TREE.find((s) => s.id === "clients");
     expect(clients?.items.find((i) => i.href === "/reports/kpis")?.slug).toBe("client-data-process");
   });
+  it("includes the Shopify guide, linked from Clients", () => {
+    expect(getGuide("shopify-connection")?.category).toBe("processes");
+    const clients = HELP_TREE.find((s) => s.id === "clients");
+    expect(clients?.items.find((i) => i.slug === "shopify-connection")).toBeDefined();
+  });
   it("has no MarketFoundry Amazon guides", () => {
     for (const slug of ["aplus-content-process", "seo-helium10-process", "brand-story-process", "design-upload-process", "monthly-report-process"])
       expect(getGuide(slug)).toBeUndefined();

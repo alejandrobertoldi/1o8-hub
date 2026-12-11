@@ -1,0 +1,146 @@
+  <!-- Overview -->
+  <h2 class="section-title" style="margin-top: 0;">Overview</h2>
+  <p class="lead">
+    The hub reads a client's Shopify sales (net sales, orders, new vs returning customers) through a small,
+    read-only app called <strong>1o8 Hub</strong>. Shopify only lets this kind of app (custom distribution)
+    install on <strong>one store</strong>, so every client store gets its <strong>own copy of the app</strong>,
+    created in Shopify's Dev Dashboard under the 1o8 organization. It takes about 10 minutes per store.
+  </p>
+  <div class="overview-grid">
+    <div class="ov-card">
+      <div class="num">1 app</div>
+      <div class="label">Per client store: "1o8 Hub – Brand", custom distribution to that store only</div>
+    </div>
+    <div class="ov-card">
+      <div class="num">Read-only</div>
+      <div class="label">Orders, reports, products, customers. The hub never changes anything in the store</div>
+    </div>
+    <div class="ov-card">
+      <div class="num">~13 months</div>
+      <div class="label">Of history on the first sync; then it updates every morning with the other sources</div>
+    </div>
+  </div>
+
+  <div class="info-card">
+    <h3>Before you start</h3>
+    <ul>
+      <li><strong>Shopify roles:</strong> in the Shopify organization <strong>1o8</strong> (dev.shopify.com) you need <strong>App development</strong> and <strong>Distribution</strong>. Without them, Apps shows <em>403 Forbidden</em>. An organization admin (Aalap, Derrick) can grant them in Settings &rarr; Users.</li>
+      <li><strong>Store access:</strong> 1o8 must have collaborator (or staff) access to the client's store, with permission to install apps. If not, the client's store owner approves the install instead (step 5).</li>
+      <li><strong>Hub role:</strong> only admins can add app keys and connect a store in the hub.</li>
+      <li><strong>The store's domain:</strong> the <strong>brand.myshopify.com</strong> domain, not the public website. In the store admin the URL looks like <code>admin.shopify.com/store/brand</code>; the domain is <code>brand.myshopify.com</code> (also in Settings &rarr; Domains).</li>
+    </ul>
+  </div>
+
+  <!-- ══ SHOPIFY ══ -->
+  <h2 class="section-title">1. Create the App in Shopify</h2>
+  <div class="steps-list">
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <div class="step-title">Create the app</div>
+          <div class="step-desc">Go to <strong>dev.shopify.com</strong>, pick the organization <strong>1o8</strong> &rarr; <strong>Apps</strong> &rarr; <strong>Create app</strong>. Name it <strong>1o8 Hub – {Brand}</strong> (for example "1o8 Hub – K9 Sport Sack") so each store's app is easy to find.</div>
+        </div>
+      </div>
+    </div>
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <div class="step-title">Configure it (new version)</div>
+          <div class="step-desc">
+            In the app's version / configuration, set exactly:
+            <ul>
+              <li><strong>App URL:</strong> <code>https://1o8-hub.vercel.app/api/integrations/shopify/install</code></li>
+              <li><strong>Embed app in Shopify admin:</strong> off (not embedded)</li>
+              <li><strong>Redirect URL:</strong> <code>https://1o8-hub.vercel.app/api/integrations/shopify/callback</code></li>
+              <li><strong>Scopes:</strong> <code>read_orders, read_reports, read_products, read_customers</code> &mdash; exactly these four, nothing more. The hub asks for these; any difference makes the connection fail.</li>
+            </ul>
+            Leave <code>read_all_orders</code> and protected customer data out: they aren't needed (older sales come through reports).
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <div class="step-title">Release the version</div>
+          <div class="step-desc">Click <strong>Release</strong> so the configuration above becomes the app's active version.</div>
+        </div>
+      </div>
+    </div>
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <div class="step-title">Distribution &rarr; Custom distribution</div>
+          <div class="step-desc">In the app's <strong>Distribution</strong>, choose <strong>Custom distribution</strong> and enter the store's <strong>brand.myshopify.com</strong> domain, then <strong>Generate link</strong>. <strong>This can't be changed later</strong>: double-check the domain. The app now only installs on that store.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ HUB ══ -->
+  <h2 class="section-title">2. Connect It in the Hub</h2>
+  <div class="steps-list">
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <div class="step-title">Set the store on the client's profile</div>
+          <div class="step-desc">Open the client (<strong>Clients &rarr; client &rarr; Contract &amp; services &rarr; Main KPIs</strong>). In the <strong>Shopify</strong> field, type <strong>brand.myshopify.com</strong> (pasting the admin URL works too; the hub converts it). If it says "Use the brand.myshopify.com domain", the value isn't a store domain.</div>
+        </div>
+      </div>
+    </div>
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">6</div>
+        <div class="step-body">
+          <div class="step-title">Add app keys</div>
+          <div class="step-desc">Next to the store, click <strong>Add app keys</strong>. Paste the app's <strong>Client ID</strong> and <strong>Client secret</strong> (Dev Dashboard &rarr; the store's app &rarr; <strong>Settings</strong> / Credentials) and <strong>Save</strong>. The hub stores them encrypted; nobody sees the secret again. Never paste the secret in chat, email or a sheet.</div>
+        </div>
+      </div>
+    </div>
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">7</div>
+        <div class="step-body">
+          <div class="step-title">Connect and approve</div>
+          <div class="step-desc">Click <strong>Connect</strong>. Shopify opens and asks to approve the read-only permissions for the store; approve them and you land back on the client's profile showing <strong>Connected</strong>. You must be logged in to that store's admin with permission to install apps. If you aren't, send the client the install link from step 4: once they approve, come back and click <strong>Connect</strong> again so the hub gets its own access.</div>
+        </div>
+      </div>
+    </div>
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">8</div>
+        <div class="step-body">
+          <div class="step-title">Check the numbers</div>
+          <div class="step-desc">The store syncs the next morning with the other sources, or right away from <strong>Admin &rarr; Sync &amp; Export &rarr; KPIs &rarr; Sync now</strong>. Then compare one month's net sales in the client's Sales report against Shopify's own <em>Analytics &rarr; Reports &rarr; Net sales</em>: they should match.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TROUBLESHOOTING ══ -->
+  <h2 class="section-title">3. If Something Goes Wrong</h2>
+  <table class="status-table">
+    <thead>
+      <tr><th>What you see</th><th>Why / what to do</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>No "Add app keys" or "Connect" next to Shopify</td><td>The store field is empty or isn't a <strong>.myshopify.com</strong> domain, or you aren't an admin in the hub.</td></tr>
+      <tr><td>Only "Add app keys", no "Connect"</td><td>The store has no app keys yet. Add them (step 6); "Connect" appears after saving.</td></tr>
+      <tr><td>"Add …'s app client ID and secret on the client's profile first"</td><td>Same as above: the keys were never saved for this store.</td></tr>
+      <tr><td>Back on Sync &amp; Export with <em>shopify=failed</em></td><td>Usually wrong keys (from another store's app), scopes that don't match step 2, or the redirect URL is missing. Fix the app, <strong>Replace app keys</strong> if needed, and click <strong>Connect</strong> again.</td></tr>
+      <tr><td>Shopify says the installation link is invalid</td><td>The app's custom distribution is for a different store. Create a new app for this store (a distribution can't be changed).</td></tr>
+      <tr><td>403 Forbidden in the Dev Dashboard</td><td>Your Shopify user lacks <strong>App development</strong> / <strong>Distribution</strong> in the 1o8 organization. Ask an org admin.</td></tr>
+      <tr><td>Connected, but numbers look off</td><td>Run <strong>Sync now</strong> and compare against Shopify's <em>Net sales</em> report for the same month and time zone. Report any gap with the client code and month.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="confirm-note">
+    <strong>Why one app per store?</strong> A custom-distribution app installs on a single store (or several stores
+    of the same Shopify Plus organization). Our clients each own their store, so each needs its own app. A single
+    public "unlisted" app would cover everyone, but needs Shopify's review; we may move to it later.
+  </div>
