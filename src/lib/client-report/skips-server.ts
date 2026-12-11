@@ -1,11 +1,25 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { clientReportSkips } from "@/lib/db/schema";
+import { clientReports, clientReportSkips } from "@/lib/db/schema";
 import { skipFor, unskipPlan, type ReportSkip, type SkipMode } from "./skips";
 
 export async function loadSkips(): Promise<ReportSkip[]> {
   const rows = await db.select().from(clientReportSkips);
   return rows.map((r) => ({ id: r.id, code: r.clientIdCode, from: r.fromPeriod, to: r.toPeriod, reason: r.reason }));
+}
+
+/** The report already generated for a client's month, if any. */
+export async function existingReport(code: string, period: string): Promise<{ id: string; status: string } | null> {
+  const [r] = await db
+    .select({ id: clientReports.id, status: clientReports.status })
+    .from(clientReports)
+    .where(and(eq(clientReports.clientIdCode, code.toUpperCase()), eq(clientReports.period, period)));
+  return r ?? null;
+}
+
+/** Deletes a generated report (its texts and history go with it, by cascade). */
+export async function deleteReport(id: string) {
+  await db.delete(clientReports).where(eq(clientReports.id, id));
 }
 
 /** Marks a client's month (or every month from it on) as "no report needed". */

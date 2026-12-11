@@ -18,18 +18,19 @@ async function call(method: "POST" | "DELETE", body: object) {
 }
 
 /** "No report" override: this month only, or from this month on (e.g. a brand that hasn't launched). */
-export function SkipReportButton({ code, name, period }: { code: string; name: string; period: string }) {
+export function SkipReportButton({ code, name, period, reportStatus }: { code: string; name: string; period: string; reportStatus?: string }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"month" | "onward">("month");
   const [reason, setReason] = useState("");
   const save = useMutation({
-    mutationFn: () => call("POST", { code, period, mode, reason }),
+    mutationFn: () => call("POST", { code, period, mode, reason, deleteReport: !!reportStatus }),
     onSuccess: () => {
       setOpen(false);
       setReason("");
       qc.invalidateQueries({ queryKey: ["client-reports"] });
-      toast.success(`${name}: no report ${mode === "month" ? `for ${periodLabel(period)}` : `from ${periodLabel(period)} on`}`);
+      qc.invalidateQueries({ queryKey: ["me-dashboard"] });
+      toast.success(`${reportStatus ? "Report deleted. " : ""}${name}: no report ${mode === "month" ? `for ${periodLabel(period)}` : `from ${periodLabel(period)} on`}`);
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -45,6 +46,12 @@ export function SkipReportButton({ code, name, period }: { code: string; name: s
           <p className="text-sm font-semibold">No report for {name}</p>
           <p className="text-xs text-muted-foreground">It leaves the missing count and nobody is reminded to write it.</p>
         </div>
+        {reportStatus && (
+          <p className="rounded-md border border-brand-red/40 bg-brand-red/5 px-2.5 py-2 text-xs text-brand-red">
+            The {periodLabel(period)} report already exists ({reportStatus.replace(/_/g, " ")}). Saving deletes it, with its texts and
+            review history. This can&apos;t be undone.
+          </p>
+        )}
         <div className="space-y-1.5 text-sm">
           <label className="flex items-center gap-2">
             <input type="radio" checked={mode === "month"} onChange={() => setMode("month")} />
@@ -61,14 +68,14 @@ export function SkipReportButton({ code, name, period }: { code: string; name: s
           maxLength={500}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && save.mutate()}
+          onKeyDown={(e) => e.key === "Enter" && !reportStatus && save.mutate()}
         />
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button size="sm" disabled={save.isPending} onClick={() => save.mutate()}>
-            {save.isPending && <Loader2 className="size-4 animate-spin" />} Save
+          <Button size="sm" variant={reportStatus ? "destructive" : "default"} disabled={save.isPending} onClick={() => save.mutate()}>
+            {save.isPending && <Loader2 className="size-4 animate-spin" />} {reportStatus ? "Delete report & save" : "Save"}
           </Button>
         </div>
       </PopoverContent>

@@ -207,6 +207,7 @@ export default function MonthlyReportsPage() {
                   <td className="px-4 py-2.5">
                     <div className="flex justify-end gap-1.5">
                       {data?.canGenerate && !r.report && (isSkipped ? <UnskipReportButton code={r.code} name={r.name} period={period} /> : <SkipReportButton code={r.code} name={r.name} period={period} />)}
+                      {data?.superPowers && r.report && <SkipReportButton code={r.code} name={r.name} period={period} reportStatus={r.report.status} />}
                       {data?.canGenerate && !isSkipped && (!r.report || (["draft", "am_review", "es_review"].includes(r.report.status) && (r.mine || data.superPowers))) && (
                         <Button size="sm" variant="ghost" disabled={working || generate.isPending} onClick={() => generate.mutate([r.code])} title={r.report ? "Rebuild the numbers" : "Generate"}>
                           {working ? <Loader2 className="size-4 animate-spin" /> : r.report ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />}
