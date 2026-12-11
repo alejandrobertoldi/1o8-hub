@@ -26,6 +26,9 @@ function greeting(): string {
 }
 
 
+const lastSyncLabel = (iso: string) =>
+  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 /** Manual Asana refresh: one run per hour shared by the whole team (the server enforces it). */
@@ -79,12 +82,19 @@ export function HeaderStrip({ data, onFocus, picker }: { data: MyDashboardPayloa
           <div>
             <div className="text-sm text-muted-foreground" suppressHydrationWarning>{greeting()}, {(data.person.name ?? data.person.email).split(/[ @]/)[0]}</div>
             <h2 className="text-2xl font-semibold">{data.person.name ?? data.person.email}</h2>
-            <span className={`text-xs ${sync.cls}`} title={data.sync.lastError ?? undefined}>{sync.label}</span>
+            {!data.sync.connected && <span className="text-xs text-brand-red">Asana not connected</span>}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3">
           {picker}
-          {data.sync.connected && <SyncAsanaButton nextAt={data.sync.nextManualAt} />}
+          {data.sync.connected && (
+            <div className="flex flex-col items-center gap-1">
+              <SyncAsanaButton nextAt={data.sync.nextManualAt} />
+              <span className={`text-xs ${sync.cls}`} title={data.sync.lastError ?? sync.label} suppressHydrationWarning>
+                {data.sync.lastSuccessAt ? `Last sync ${lastSyncLabel(data.sync.lastSuccessAt)}` : "Asana never synced"}
+              </span>
+            </div>
+          )}
           <FlapClock />
         </div>
       </div>
