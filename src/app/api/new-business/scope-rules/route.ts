@@ -3,7 +3,7 @@ export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
 import { NEW_BUSINESS_FORBIDDEN as FORBIDDEN, newBusinessSession } from "@/lib/new-business/auth";
-import { conceptKey, normalizeSplits } from "@/lib/new-business/quote-scope";
+import { conceptKey, normalizeSplits, SPLIT_TOLERANCE, splitsTotal } from "@/lib/new-business/quote-scope";
 import { scopeRuleRows, setScopeRule } from "@/lib/new-business/quotes-server";
 
 /** GET — every fee concept read from a quote, with its split across service lines. */
@@ -23,6 +23,10 @@ export async function PUT(req: NextRequest) {
   let splits = null;
   if (body?.splits !== null) {
     if (!body?.splits || typeof body.splits !== "object") return NextResponse.json({ error: "splits is required" }, { status: 400 });
+    const sum = splitsTotal(body.splits as Record<string, unknown>);
+    if (Math.abs(sum - 100) > SPLIT_TOLERANCE) {
+      return NextResponse.json({ error: `The shares must add up to 100% (they add up to ${Math.round(sum * 100) / 100}%)` }, { status: 400 });
+    }
     splits = normalizeSplits(body.splits as Record<string, number>);
     if (!splits) return NextResponse.json({ error: "Give at least one service line a share" }, { status: 400 });
   }

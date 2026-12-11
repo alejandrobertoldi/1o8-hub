@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conceptKey, normalizeSplits, quoteNumberFromText, scopeFees, textHash, webhookQuoteText, type ConceptRule, type ScopeConcept } from "./quote-scope";
+import { conceptKey, normalizeSplits, quoteNumberFromText, scopeFees, splitsTotal, textHash, webhookQuoteText, type ConceptRule, type ScopeConcept } from "./quote-scope";
 
 const rule = (label: string, splits: Record<string, number>): [string, ConceptRule] => [conceptKey(label), { key: conceptKey(label), label, splits, source: "manual" }];
 
@@ -100,5 +100,12 @@ describe("quoteNumberFromText", () => {
 describe("renamed service lines", () => {
   it("maps Creative Dev and Affiliate to their new lines", () => {
     expect(normalizeSplits({ "Creative Dev": 50, Affiliate: 25, "Organic Social": 25 })).toEqual({ Creative: 50, "Organic Social": 50 });
+  });
+});
+
+describe("splitsTotal", () => {
+  it("adds the positive shares as typed", () => {
+    expect(splitsTotal({ "Web Dev": "85", "Paid Media": 100, SEO: "", Email: -5 })).toBe(185);
+    expect(splitsTotal({ "Paid Media": 33.33, SEO: 33.33, Email: 33.34 })).toBeCloseTo(100);
   });
 });

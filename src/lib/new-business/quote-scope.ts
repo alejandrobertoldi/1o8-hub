@@ -47,6 +47,17 @@ export const conceptKey = (s: string) =>
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /** Keeps known service lines with a positive share and scales them to 100. */
+/** A saved split must add up to 100%; this much slack covers rounded shares (33.33 × 3). */
+export const SPLIT_TOLERANCE = 0.5;
+
+/** Sum of the positive shares in a split as typed (before normalizing). */
+export function splitsTotal(splits: Record<string, unknown>): number {
+  return Object.values(splits).reduce<number>((a, v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? a + n : a;
+  }, 0);
+}
+
 export function normalizeSplits(splits: { service: string; pct: number }[] | Splits): Splits | null {
   const pairs = (Array.isArray(splits) ? splits.map((s) => [s.service, s.pct] as const) : Object.entries(splits)).map(([s, p]) => [canonicalService(s), p] as const);
   const known = pairs.filter(([s, p]) => (SERVICES as readonly string[]).includes(s) && Number.isFinite(p) && p > 0);

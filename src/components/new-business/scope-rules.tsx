@@ -2,11 +2,11 @@
 
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileUp, Sparkles, SplitSquareHorizontal } from "lucide-react";
+import { Check, FileUp, Sparkles, SplitSquareHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SERVICES } from "@/lib/new-business";
-import type { Splits } from "@/lib/new-business/quote-scope";
+import { SPLIT_TOLERANCE, splitsTotal, type Splits } from "@/lib/new-business/quote-scope";
 import { cn } from "@/lib/utils";
 import { money } from "./format";
 
@@ -81,7 +81,6 @@ export function ScopeRules() {
     setEditing(r.key);
     setDraft(Object.fromEntries(Object.entries(r.splits ?? {}).map(([k, v]) => [k, String(Math.round(v * 100) / 100)])));
   };
-  const total = Object.values(draft).reduce((a, v) => a + (Number(v) || 0), 0);
 
   return (
     <section className="rounded-xl border bg-card">
@@ -150,50 +149,120 @@ export function ScopeRules() {
                 </Button>
               </div>
               {editing === r.key && (
-                <div className="mt-2 rounded-lg border bg-muted/30 p-3">
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {SERVICES.map((s) => (
-                      <label key={s} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate">{s}</span>
-                        <span className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            aria-label={`${s} share of ${r.label}`}
-                            className="h-7 w-16 rounded-md border bg-background px-1.5 text-right text-xs tabular-nums"
-                            value={draft[s] ?? ""}
-                            onChange={(e) => setDraft((d) => ({ ...d, [s]: e.target.value }))}
-                          />
-                          %
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className={cn("text-xs tabular-nums", Math.round(total) === 100 ? "text-muted-foreground" : "text-amber-600")}>
-                      Total {Math.round(total * 100) / 100}%{Math.round(total) !== 100 && " (scaled to 100 on save)"}
-                    </span>
-                    <Button
-                      size="sm"
-                      className="ml-auto"
-                      disabled={save.isPending || total <= 0}
-                      onClick={() =>
-                        save.mutate({
-                          label: r.label,
-                          splits: Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, Number(v) || 0]).filter(([, v]) => (v as number) > 0)),
-                        })
-                      }
-                    >
-                      Save split
-                    </Button>
-                  </div>
-                </div>
+                <SplitEditor
+                  label={r.label}
+                  draft={draft}
+                  setDraft={setDraft}
+                  saving={save.isPending}
+                  onCancel={() => setEditing(null)}
+                  onSave={(splits) => save.mutate({ label: r.label, splits })}
+                />
               )}
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * Edits one concept's split: a share per service line that must add up to
+ * exactly 100% before it saves. Clicking a line's name gives it all 100%.
+ */
+function SplitEditor({
+  label,
+  draft,
+  setDraft,
+  saving,
+  onCancel,
+  onSave,
+}: {
+  label: string;
+  draft: Record<string, string>;
+  setDraft: (fn: (d: Record<string, string>) => Record<string, string>) => void;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (splits: Record<string, number>) => void;
+}) {
+  const total = Math.round(splitsTotal(draft) * 100) / 100;
+  const ok = Math.abs(total - 100) <= SPLIT_TOLERANCE;
+  const parts = SERVICES.map((s) => [s, Number(draft[s]) || 0] as const).filter(([, v]) => v > 0);
+  return (
+    <div className="mt-2 rounded-lg border bg-muted/30 p-3">
+      <p className="mb-2 text-xs text-muted-foreground">
+        How <span className="font-medium text-foreground">{label}</span> splits across service lines. The shares must add up to
+        100%. Click a line&apos;s name to put all 100% on it.
+      </p>
+      <div className="mb-3 flex h-6 overflow-hidden rounded-md border bg-background text-[11px] font-medium">
+        {parts.length ? (
+          parts.map(([s, v], i) => (
+            <div
+              key={s}
+              title={`${s} ${v}%`}
+              className={cn("flex items-center justify-center truncate px-1", i % 2 ? "bg-brand/50" : "bg-brand text-brand-foreground")}
+              style={{ width: `${(v / Math.max(total, 100)) * 100}%` }}
+            >
+              {s} {v}%
+            </div>
+          ))
+        ) : (
+          <span className="flex items-center px-2 text-muted-foreground">No shares yet</span>
+        )}
+      </div>
+      <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {SERVICES.map((s) => {
+          const has = (Number(draft[s]) || 0) > 0;
+          return (
+            <div key={s} className={cn("flex items-center gap-2 rounded-md px-2 py-1", has && "bg-brand/10")}>
+              <button
+                type="button"
+                className={cn("flex-1 text-left text-sm hover:underline", has ? "font-medium" : "text-muted-foreground")}
+                title={`Put all 100% on ${s}`}
+                onClick={() => setDraft(() => ({ [s]: "100" }))}
+              >
+                {s}
+              </button>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                inputMode="decimal"
+                aria-label={`${s} share of ${label}`}
+                placeholder="0"
+                className="h-8 w-20 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
+                value={draft[s] ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, [s]: e.target.value }))}
+              />
+              <span className="text-xs text-muted-foreground">%</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+        <span className={cn("text-sm font-semibold tabular-nums", ok ? "text-emerald-600" : "text-red-500")}>
+          {ok ? <Check className="mr-1 inline size-4" /> : null}
+          Total {total}%
+        </span>
+        {!ok && (
+          <span className="text-xs text-red-500">
+            {total > 100 ? `${Math.round((total - 100) * 100) / 100}% too much` : `${Math.round((100 - total) * 100) / 100}% left to assign`}
+          </span>
+        )}
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          disabled={saving || !ok}
+          title={ok ? undefined : "The shares must add up to 100%"}
+          onClick={() =>
+            onSave(Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, Number(v) || 0]).filter(([, v]) => (v as number) > 0)))
+          }
+        >
+          Save split
+        </Button>
+      </div>
+    </div>
   );
 }
