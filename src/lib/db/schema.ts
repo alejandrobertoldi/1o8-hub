@@ -5247,6 +5247,27 @@ export const clientReports = pgTable(
 export type ClientReportRow = typeof clientReports.$inferSelect;
 
 /**
+ * "No report needed" overrides (0149): a client skips its monthly report for
+ * one month (to_period = from_period) or from a month on (to_period null),
+ * e.g. a client signed mid-month or a brand that hasn't launched. Skipped
+ * months leave the "missing" counts and the My Dashboard reminders.
+ */
+export const clientReportSkips = pgTable(
+  "client_report_skips",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clientIdCode: varchar("client_id_code", { length: 20 }).notNull(),
+    fromPeriod: varchar("from_period", { length: 7 }).notNull(),
+    toPeriod: varchar("to_period", { length: 7 }),
+    reason: text("reason"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("idx_client_report_skips_client").on(t.clientIdCode, t.fromPeriod)],
+);
+export type ClientReportSkipRow = typeof clientReportSkips.$inferSelect;
+
+/**
  * The written parts of a client monthly report (executive summary, each
  * section's commentary, wins / watch-outs / next steps). Append-only: every
  * AI draft, rewrite, edit or restore adds a row, and the newest row per

@@ -11,6 +11,7 @@ import { lastCompletedPeriod, periodLabel, periodRange, shiftPeriod } from "@/li
 import type { ReportListRow } from "@/lib/client-report/load";
 import { STATUS_LABEL, isReportStatus } from "@/lib/client-report/flow";
 import { cn } from "@/lib/utils";
+import { SkipReportButton, UnskipReportButton } from "@/components/reports/skip-report";
 
 const SOURCE_LABEL: Record<string, string> = { shopify: "Shopify", ga4: "GA4", meta: "Meta", google_ads: "Google Ads", klaviyo: "Klaviyo" };
 const STATUS_STYLE: Record<string, string> = {
@@ -70,7 +71,8 @@ export default function MonthlyReportsPage() {
   const withData = rows.filter((r) => r.sources.length);
   const mineCount = withData.filter((r) => r.mine).length;
   const shown = onlyMine ? withData.filter((r) => r.mine) : withData;
-  const missing = withData.filter((r) => !r.report);
+  const skipped = withData.filter((r) => r.skip && !r.report);
+  const missing = withData.filter((r) => !r.report && !r.skip);
   const noData = rows.filter((r) => !r.sources.length);
   const monthEnd = periodRange(period).end;
 
@@ -98,7 +100,8 @@ export default function MonthlyReportsPage() {
             </SelectContent>
           </Select>
           <p className="text-sm text-muted-foreground">
-            {withData.length} clients with data · {withData.length - missing.length} generated
+            {withData.length - skipped.length} clients need a report · {withData.length - skipped.length - missing.length} generated
+            {skipped.length > 0 && ` · ${skipped.length} with no report this month`}
           </p>
           <label className="flex items-center gap-1.5 text-sm">
             <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />
@@ -145,8 +148,9 @@ export default function MonthlyReportsPage() {
             {shown.map((r) => {
               const working = busy.has(r.code);
               const partial = r.report?.dataThrough && r.report.dataThrough < monthEnd;
+              const isSkipped = !!r.skip && !r.report;
               return (
-                <tr key={r.code}>
+                <tr key={r.code} className={cn(isSkipped && "bg-muted/30")}>
                   <td className="px-4 py-2.5">
                     <div className="font-semibold">{r.name}</div>
                     <div className="font-mono text-[11px] text-muted-foreground">{r.code}</div>
@@ -188,13 +192,22 @@ export default function MonthlyReportsPage() {
                           {partial && ` · data only through ${fmtDate(`${r.report.dataThrough}T12:00:00Z`)}`}
                         </div>
                       </div>
+                    ) : isSkipped ? (
+                      <div>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">No report needed</span>
+                        <div className="mt-1 text-[11px] text-muted-foreground">
+                          {r.skip!.until === null ? `Since ${periodLabel(r.skip!.from)}, until turned back on` : `Only ${periodLabel(period)}`}
+                          {r.skip!.reason && ` · ${r.skip!.reason}`}
+                        </div>
+                      </div>
                     ) : (
                       <span className="text-muted-foreground">Not generated</span>
                     )}
                   </td>
                   <td className="px-4 py-2.5">
                     <div className="flex justify-end gap-1.5">
-                      {data?.canGenerate && (!r.report || (["draft", "am_review", "es_review"].includes(r.report.status) && (r.mine || data.superPowers))) && (
+                      {data?.canGenerate && !r.report && (isSkipped ? <UnskipReportButton code={r.code} name={r.name} period={period} /> : <SkipReportButton code={r.code} name={r.name} period={period} />)}
+                      {data?.canGenerate && !isSkipped && (!r.report || (["draft", "am_review", "es_review"].includes(r.report.status) && (r.mine || data.superPowers))) && (
                         <Button size="sm" variant="ghost" disabled={working || generate.isPending} onClick={() => generate.mutate([r.code])} title={r.report ? "Rebuild the numbers" : "Generate"}>
                           {working ? <Loader2 className="size-4 animate-spin" /> : r.report ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />}
                           {r.report ? "Refresh" : "Generate"}

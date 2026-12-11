@@ -1,4 +1,6 @@
 import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { loadSkips } from "./skips-server";
+import { skipFor } from "./skips";
 import { db } from "@/lib/db";
 import { aac, clientBrandGuidelines, clientReports, kpiDaily } from "@/lib/db/schema";
 import { getAccessToken } from "@/lib/gcp-auth";
@@ -134,12 +136,14 @@ export type ReportListRow = {
   mine: boolean;
   /** No PM, AM or ES set on the client: nobody is asked to write or review it. */
   noTeam: boolean;
+  /** "No report needed" for this month; `until` null = every month from `from` on. */
+  skip: { from: string; until: string | null; reason: string | null } | null;
 };
 
 /** Every active client with its data sources for the month and its report, if any. */
 export async function listReports(period: string, userId: string | null = null): Promise<ReportListRow[]> {
   const { start, end } = periodRange(period);
-  const [clients, sourceRows, reports, teams] = await Promise.all([
+  const [clients, sourceRows, reports, teams, skips] = await Promise.all([
     db.select({ code: aac.clientIdCode, name: aac.clientName, status: aac.clientStatus, raw: aac.rawData }).from(aac),
     db
       .selectDistinct({ code: sql<string>`upper(${kpiDaily.clientIdCode})`, source: kpiDaily.source })
@@ -150,6 +154,7 @@ export async function listReports(period: string, userId: string | null = null):
       .from(clientReports)
       .where(eq(clientReports.period, period)),
     teamsByCode(),
+    loadSkips(),
   ]);
   const sources = new Map<string, string[]>();
   for (const r of sourceRows) sources.set(r.code, [...(sources.get(r.code) ?? []), r.source].sort());
@@ -172,6 +177,10 @@ export async function listReports(period: string, userId: string | null = null):
         waitingOn: holders?.people.map((p) => p.name) ?? [],
         mine: !!userId && !!holders?.people.some((p) => p.userIds.includes(userId)),
         noTeam: teamIsEmpty(team),
+        skip: (() => {
+          const k = skipFor(skips, c.code, period);
+          return k ? { from: k.from, until: k.to, reason: k.reason } : null;
+        })(),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

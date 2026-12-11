@@ -1,4 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { loadSkips } from "./skips-server";
+import { skipFor } from "./skips";
 import { db } from "@/lib/db";
 import { aac, clientReportEvents, clientReports, users, type ClientReportRow } from "@/lib/db/schema";
 import { escapeHtml, MONTHLY_REPORT_STAFF_FROM, sendResendEmail } from "@/lib/email";
@@ -216,14 +218,17 @@ export async function reportsWaitingOn(userId: string) {
  * generate it, until generating is automatic.
  */
 export async function reportsToGenerate(userId: string, period: string) {
-  const [clients, existing, teams] = await Promise.all([
+  const [clients, existing, teams, skips] = await Promise.all([
     db.select({ code: aac.clientIdCode, name: aac.clientName, status: aac.clientStatus }).from(aac),
     db.select({ code: clientReports.clientIdCode }).from(clientReports).where(eq(clientReports.period, period)),
     teamsByCode(),
+    loadSkips(),
   ]);
   const done = new Set(existing.map((r) => r.code.toUpperCase()));
   return clients
     .filter((c) => (c.status ?? "").toLowerCase() === "active" && c.code.toUpperCase() !== "1O8" && !done.has(c.code.toUpperCase()))
+    // "No report needed" this month: no reminder.
+    .filter((c) => !skipFor(skips, c.code, period))
     .filter((c) => {
       const team = teams.get(c.code.toUpperCase());
       return team && holdersFor("draft", team)?.people.some((p) => p.userIds.includes(userId));
