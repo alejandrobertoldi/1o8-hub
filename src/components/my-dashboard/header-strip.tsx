@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { MyDashboardPayload } from "@/lib/my-dashboard/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { FlapClock } from "./flap-clock";
@@ -49,12 +50,12 @@ function SyncAsanaButton({ nextAt }: { nextAt: string | null }) {
   });
   const locked = !!nextAt && Date.parse(nextAt) > now;
   return (
-    <button type="button" onClick={() => sync.mutate()} disabled={locked || sync.isPending}
+    <Button type="button" variant={locked ? "outline" : "brand"} onClick={() => sync.mutate()} disabled={locked || sync.isPending}
       title={locked ? `Synced recently. Next sync at ${timeOf(nextAt!)} (once an hour for the whole team).` : "Pull the latest tasks from Asana"}
-      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors hover:border-brand disabled:cursor-not-allowed disabled:opacity-50">
-      <RefreshCw className={`size-3 ${sync.isPending ? "animate-spin" : ""}`} />
-      {sync.isPending ? "Syncing…" : locked ? `Sync Asana at ${timeOf(nextAt!)}` : "Sync Asana"}
-    </button>
+      className="h-11 gap-2 px-4">
+      <RefreshCw className={`size-4 ${sync.isPending ? "animate-spin" : ""}`} />
+      {sync.isPending ? "Syncing…" : locked ? `Next Asana sync ${timeOf(nextAt!)}` : "Sync Asana"}
+    </Button>
   );
 }
 
@@ -78,14 +79,12 @@ export function HeaderStrip({ data, onFocus, picker }: { data: MyDashboardPayloa
           <div>
             <div className="text-sm text-muted-foreground" suppressHydrationWarning>{greeting()}, {(data.person.name ?? data.person.email).split(/[ @]/)[0]}</div>
             <h2 className="text-2xl font-semibold">{data.person.name ?? data.person.email}</h2>
-            <div className="flex items-center gap-2">
-              <span className={`text-xs ${sync.cls}`} title={data.sync.lastError ?? undefined}>{sync.label}</span>
-              {data.sync.connected && <SyncAsanaButton nextAt={data.sync.nextManualAt} />}
-            </div>
+            <span className={`text-xs ${sync.cls}`} title={data.sync.lastError ?? undefined}>{sync.label}</span>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3">
           {picker}
+          {data.sync.connected && <SyncAsanaButton nextAt={data.sync.nextManualAt} />}
           <FlapClock />
         </div>
       </div>
