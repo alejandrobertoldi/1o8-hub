@@ -81,7 +81,8 @@ export function KpiSyncAdmin() {
     const result = new URLSearchParams(window.location.search).get("ga");
     if (result === "connected") toast.success("Google Analytics connected");
     if (result === "failed") toast.error("Google Analytics didn't connect. Check the redirect URL in the Google Cloud OAuth client.");
-    if (new URLSearchParams(window.location.search).get("shopify") === "failed") toast.error("Shopify didn't connect. Check the app's redirect URLs and scopes.");
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("shopify") === "failed") toast.error(`Shopify didn't connect: ${shopifyFailReason(sp.get("reason"))}`, { duration: 20000 });
   }, []);
 
   const run = useMutation({
@@ -256,4 +257,25 @@ export function KpiSyncAdmin() {
       </section>
     </div>
   );
+}
+
+/** Plain words for the callback's failure codes (see /api/integrations/shopify/callback). */
+function shopifyFailReason(reason: string | null): string {
+  switch (reason) {
+    case "bad_secret":
+      return "the client secret saved for this store doesn't match its app. Replace app keys with the store's own app's Client ID and secret.";
+    case "no_app":
+      return "this store has no app keys. Add app keys on the client's profile first.";
+    case "expired":
+      return "the connect took too long or started in another tab. Click Connect again.";
+    case "token_401":
+    case "token_400":
+      return "Shopify rejected the app keys (wrong Client ID / secret pair). Replace app keys and try again.";
+    case "token_403":
+      return "Shopify blocked the hub's server: check the app's IP allowlist (ASNs 16509 and 14618, United States).";
+    case null:
+      return "check the app's redirect URL and scopes.";
+    default:
+      return reason.startsWith("token") ? `Shopify's token request failed (${reason.replace("token_", "HTTP ")}).` : "check the app's redirect URL and scopes.";
+  }
 }

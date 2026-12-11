@@ -13,19 +13,25 @@ export async function GET(req: NextRequest) {
   const shop = normalizeShop(params.get("shop"));
   const code = params.get("code");
   const state = params.get("state");
-  const fail = (why: string) => {
-    console.error("[shopify] connect failed:", why);
+  // `reason` is a short, secret-free code shown to the admin so a failed connect says why.
+  const fail = (why: string, reason: string) => {
+    console.error("[shopify] connect failed:", shop, why);
     const back = new URL("/publish?tab=kpis", req.nextUrl.origin);
     back.searchParams.set("shopify", "failed");
+    back.searchParams.set("reason", reason);
     return NextResponse.redirect(back);
   };
-  if (!shop || !code || !state || state !== req.cookies.get(SHOPIFY_STATE_COOKIE)?.value) return fail("missing shop/code or state mismatch");
+  if (!shop || !code || !state) return fail("missing shop/code/state", "missing_params");
+  if (state !== req.cookies.get(SHOPIFY_STATE_COOKIE)?.value) return fail("state mismatch", "expired");
   const app = await shopifyApp(shop);
-  if (!app || !verifyShopifyHmac(params, app.clientSecret)) return fail("bad hmac");
+  if (!app) return fail("no app", "no_app");
+  if (!verifyShopifyHmac(params, app.clientSecret)) return fail("bad hmac", "bad_secret");
   try {
     await connectShopify(shop, code, session.user.id);
   } catch (err) {
-    return fail(err instanceof Error ? err.message : String(err));
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = /HTTP (\d{3})/.exec(msg)?.[1];
+    return fail(msg, status ? `token_${status}` : "token");
   }
   // Back to the client whose profile names this store, else the KPIs tab.
   const clients = await db.select({ code: aac.clientIdCode, raw: aac.rawData }).from(aac);
