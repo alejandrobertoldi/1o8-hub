@@ -12,7 +12,8 @@ import type { DailyValue } from "./ga4";
  * refresh token, sealed per shop) and reads daily sales with ShopifyQL —
  * the same net sales Shopify's own reports show.
  *
- * Env: SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET (fallback app), optional SHOPIFY_API_VERSION.
+ * Env: SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET (fallback app), optional SHOPIFY_SHOP (the fallback app's
+ * store; without it, a store already connected through it), optional SHOPIFY_API_VERSION.
  */
 
 export const SHOPIFY_STATE_COOKIE = "shopify_oauth_state";
@@ -26,11 +27,20 @@ export const shopifyAppProvider = (shop: string) => `shopify-app:${shop}`;
 
 export type ShopifyApp = { clientId: string; clientSecret: string };
 
-/** The app a store connects through: its own, else the env app. Null when neither is set. */
+/**
+ * The app a store connects through: its own, else the env app — but the env
+ * app only for the one store it was made for (custom distribution installs on
+ * a single store): SHOPIFY_SHOP, or a store already connected through it.
+ * Any other store gets null until its own app keys are added; sending it to
+ * the env app ends in Shopify's "installation link is invalid".
+ */
 export async function shopifyApp(shop: string): Promise<ShopifyApp | null> {
   const own = await readSecret(shopifyAppProvider(shop));
   if (own) return JSON.parse(own) as ShopifyApp;
-  return shopifyConfigured() ? { clientId: process.env.SHOPIFY_CLIENT_ID!, clientSecret: process.env.SHOPIFY_CLIENT_SECRET! } : null;
+  if (!shopifyConfigured()) return null;
+  const envShop = normalizeShop(process.env.SHOPIFY_SHOP);
+  const isEnvStore = envShop ? envShop === shop : !!(await secretInfo(shopifyProvider(shop)));
+  return isEnvStore ? { clientId: process.env.SHOPIFY_CLIENT_ID!, clientSecret: process.env.SHOPIFY_CLIENT_SECRET! } : null;
 }
 
 export async function hasOwnShopifyApp(shop: string): Promise<boolean> {
