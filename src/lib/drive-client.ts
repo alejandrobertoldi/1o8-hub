@@ -119,14 +119,16 @@ export const driveClient = {
    */
   async listFiles(query: string, pageToken?: string): Promise<DriveFileList> {
     const token = await driveToken();
-    const driveId = sharedDriveId();
+    // Scoped to GOOGLE_SHARED_DRIVE_ID when it is set; otherwise every drive the
+    // service account belongs to (the queries here always name a parent folder).
+    const driveId = process.env.GOOGLE_SHARED_DRIVE_ID?.trim();
     const safeQuery = query.includes("trashed") ? query : `${query} and trashed = false`;
     const params = new URLSearchParams({
       q: safeQuery,
       supportsAllDrives: "true",
       includeItemsFromAllDrives: "true",
-      corpora: "drive",
-      driveId,
+      corpora: driveId ? "drive" : "allDrives",
+      ...(driveId ? { driveId } : {}),
       fields: "files(id,name,mimeType,size,createdTime),nextPageToken",
     });
     if (pageToken) params.set("pageToken", pageToken);

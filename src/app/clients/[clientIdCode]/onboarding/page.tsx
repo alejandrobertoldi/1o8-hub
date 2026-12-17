@@ -1318,8 +1318,10 @@ function StepCard({
       }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data: { adopted?: number; warning?: string }) => {
       setDriveLinkInput("");
+      if (data.warning) toast.warning(`Folder linked. ${data.warning}`);
+      else toast.success(`Folder linked${data.adopted ? ` · ${data.adopted} subfolders found` : ""}`);
       queryClient.invalidateQueries({ queryKey: ["onboarding", clientIdCode] });
     },
   });

@@ -50,7 +50,22 @@ export async function POST(
       .values({ clientIdCode, stepKey: "drive_folders", ...done })
       .onConflictDoUpdate({ target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey], set: done });
     await syncGanttOnStepComplete(clientIdCode, "drive_folders");
-    return NextResponse.json({ success: true, status: "completed", driveFolderUrl });
+
+    // Record the subfolders already inside it (same "{CODE} - {name}" names as the tree),
+    // so Access Checklist / contract steps find "03 - Onboarding & Access" and a later
+    // "Run" only adds what is missing. Linking still counts if Drive can't be read yet.
+    let adopted = 0;
+    let warning: string | undefined;
+    try {
+      adopted = (await createClientDriveFolders(clientIdCode, folderId, client?.clientName ?? undefined, undefined, { adoptOnly: true })).adopted;
+      await db
+        .update(clientOnboardingSteps)
+        .set({ metadata: { driveFolderUrl, linkedManually: true, foldersAdopted: adopted } })
+        .where(and(eq(clientOnboardingSteps.clientIdCode, clientIdCode), eq(clientOnboardingSteps.stepKey, "drive_folders")));
+    } catch (err) {
+      warning = getErrorMessage(err);
+    }
+    return NextResponse.json({ success: true, status: "completed", driveFolderUrl, adopted, warning });
   }
 
   // Manual complete toggle (for already-onboarded clients)

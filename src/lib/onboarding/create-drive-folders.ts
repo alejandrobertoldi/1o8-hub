@@ -53,10 +53,23 @@ export async function createClientDriveFolders(
   rootParentFolderId: string,
   clientName?: string,
   /** Only these Level 1 folders (by name); all of them when not given. */
-  onlyTopLevel?: string[]
-): Promise<{ created: CreatedFolder[]; skipped: number }> {
+  onlyTopLevel?: string[],
+  /** Only record folders that already exist in Drive (made by the sheet's script or by hand); create none. */
+  opts: { adoptOnly?: boolean } = {}
+): Promise<{ created: CreatedFolder[]; skipped: number; adopted: number }> {
   const created: CreatedFolder[] = [];
   let skipped = 0;
+  const adoptOnly = opts.adoptOnly === true;
+  const adoptedRef = { count: 0 };
+
+  // Without access the hub would read every folder as deleted and drop its record,
+  // so stop with a clear message instead.
+  const [linkedRoot] = await db
+    .select({ driveFolderId: driveFolders.driveFolderId })
+    .from(driveFolders)
+    .where(and(eq(driveFolders.clientIdCode, clientIdCode), eq(driveFolders.path, clientIdCode)))
+    .limit(1);
+  await assertDriveAccess(linkedRoot?.driveFolderId ?? rootParentFolderId);
 
   // Root folder name: "KSS - K9 Sport Sack"
   const rootName = clientName
@@ -71,7 +84,10 @@ export async function createClientDriveFolders(
     parentDriveId: rootParentFolderId,
     parentDbId: null,
     path: clientIdCode,
+    adoptOnly,
+    adoptedRef,
   });
+  if (!rootFolder) return { created, skipped, adopted: adoptedRef.count };
 
   if (rootFolder.wasNew) {
     created.push({
@@ -97,9 +113,20 @@ export async function createClientDriveFolders(
     pathPrefix: clientIdCode,
     created,
     skippedRef,
+    adoptOnly,
+    adoptedRef,
   });
 
-  return { created, skipped: skippedRef.count };
+  return { created, skipped: skippedRef.count, adopted: adoptedRef.count };
+}
+
+export const DRIVE_ACCESS_HELP =
+  "The hub's Google account can't open this folder in Drive. Add id-o8-hub-sheets@o8-hub.iam.gserviceaccount.com " +
+  "to the 1o8 Team Drive as a Content manager, then try again.";
+
+async function assertDriveAccess(folderId: string): Promise<void> {
+  const file = await driveClient.getFile(folderId, "id,trashed").catch(() => null);
+  if (!file) throw new Error(DRIVE_ACCESS_HELP);
 }
 
 // ── Internal helpers ─────────────────────────────────────────────
@@ -111,6 +138,8 @@ interface EnsureFolderOpts {
   parentDriveId: string;
   parentDbId: string | null;
   path: string;
+  adoptOnly?: boolean;
+  adoptedRef?: { count: number };
 }
 
 interface EnsureFolderResult {
@@ -119,7 +148,7 @@ interface EnsureFolderResult {
   wasNew: boolean;
 }
 
-async function ensureFolder(opts: EnsureFolderOpts): Promise<EnsureFolderResult> {
+async function ensureFolder(opts: EnsureFolderOpts): Promise<EnsureFolderResult | null> {
   const existing = await db
     .select({ id: driveFolders.id, driveFolderId: driveFolders.driveFolderId })
     .from(driveFolders)
@@ -156,8 +185,11 @@ async function ensureFolder(opts: EnsureFolderOpts): Promise<EnsureFolderResult>
       .where(eq(driveFolders.id, existing[0].id));
   }
 
-  // Create in Drive
-  const driveFolder = await driveClient.createFolder(opts.name, opts.parentDriveId);
+  // Reuse a folder with the same name already in Drive (made by the AAC sheet's
+  // "Create Folders" script or by hand) instead of making a duplicate.
+  const found = await driveClient.findChildFolder(opts.parentDriveId, opts.name);
+  if (!found && opts.adoptOnly) return null;
+  const driveFolder = found ?? (await driveClient.createFolder(opts.name, opts.parentDriveId));
 
   // Record in DB
   const [row] = await db
@@ -172,10 +204,11 @@ async function ensureFolder(opts: EnsureFolderOpts): Promise<EnsureFolderResult>
     })
     .returning({ id: driveFolders.id });
 
+  if (found && opts.adoptedRef) opts.adoptedRef.count++;
   return {
     driveFolderId: driveFolder.id,
     dbId: row.id,
-    wasNew: true,
+    wasNew: !found,
   };
 }
 
@@ -187,6 +220,8 @@ interface CreateChildrenOpts {
   pathPrefix: string;
   created: CreatedFolder[];
   skippedRef: { count: number };
+  adoptOnly?: boolean;
+  adoptedRef?: { count: number };
 }
 
 async function createChildren(opts: CreateChildrenOpts): Promise<void> {
@@ -201,7 +236,10 @@ async function createChildren(opts: CreateChildrenOpts): Promise<void> {
       parentDriveId: opts.parentDriveId,
       parentDbId: opts.parentDbId,
       path,
+      adoptOnly: opts.adoptOnly,
+      adoptedRef: opts.adoptedRef,
     });
+    if (!result) continue;
 
     if (result.wasNew) {
       opts.created.push({
