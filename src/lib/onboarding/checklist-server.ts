@@ -4,6 +4,7 @@ import { aac, clientBrandGuidelines, clientBrandVoice, clientOnboardingSteps, dr
 import { clientsWithKlaviyo } from "@/lib/kpi/secrets";
 import { INTERNAL_CLIENT_CODE } from "@/lib/my-dashboard/asana-map";
 import { buildClientChecklist, type ClientChecklist } from "./checklist";
+import { DONE_STATUSES } from "./steps";
 
 /**
  * Clients with Google Ads spend in the last `days` days (code, upper case →
@@ -56,7 +57,7 @@ export async function loadClientChecklists(codes?: string[]): Promise<Map<string
     db
       .select({ clientIdCode: clientOnboardingSteps.clientIdCode, stepKey: clientOnboardingSteps.stepKey })
       .from(clientOnboardingSteps)
-      .where(and(eq(clientOnboardingSteps.status, "completed"), ...only(clientOnboardingSteps.clientIdCode))),
+      .where(and(inArray(clientOnboardingSteps.status, [...DONE_STATUSES]), ...only(clientOnboardingSteps.clientIdCode))),
     db
       .select({ clientIdCode: driveFolders.clientIdCode })
       .from(driveFolders)

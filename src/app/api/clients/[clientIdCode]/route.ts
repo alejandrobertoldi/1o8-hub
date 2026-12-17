@@ -7,7 +7,7 @@ import { getAuthSession } from "@/lib/auth-db";
 import { db } from "@/lib/db";
 import { master, aac, adminEventLog, clientGanttTasks, clientOnboardingSteps, users, spApiCredentials, clientForecasts, inventoryRecSettings, driveFolders } from "@/lib/db/schema";
 import { sql, eq, and, ne, isNull } from "drizzle-orm";
-import { ONBOARDING_STEPS } from "@/lib/onboarding/steps";
+import { BASELINE_STEP_KEYS, ONBOARDING_STEPS } from "@/lib/onboarding/steps";
 import { STEP_TO_ASANA_TASK, findAsanaTaskInProject, updateAsanaTaskAssignee, createAsanaOrgProbe } from "@/lib/onboarding/create-asana-project";
 import { resolveAssigneeForProject } from "@/lib/onboarding/resolve-assignee";
 import { updateAacFieldInBigQuery, isValidAacColumnName, InvalidAacColumnError } from "@/lib/bigquery";
@@ -451,6 +451,8 @@ async function autoAssignGanttTasks(
 
   for (const stepDef of ONBOARDING_STEPS) {
     if (skipStepKeys.has(stepDef.key)) continue;
+    // Phase 1 is Operations' (Day 0, before the team exists); its rows come from client creation or the baseline.
+    if (BASELINE_STEP_KEYS.has(stepDef.key)) continue;
     const isEsStep = esStepKeys.has(stepDef.key);
     const userId = isEsStep ? (esId ?? amId) : amId;
     if (!userId) continue;

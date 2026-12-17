@@ -4,7 +4,8 @@ import { hasAdminPowers } from "@/lib/roles";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/auth-db";
 import { db } from "@/lib/db";
-import { master, aac, users } from "@/lib/db/schema";
+import { master, aac, users, clientOnboardingSteps } from "@/lib/db/schema";
+import { BASELINE_STEP_KEYS } from "@/lib/onboarding/steps";
 import { sql, asc, ilike, eq } from "drizzle-orm";
 import { CLIENT_NAMES, TEAM_ROLES } from "@/lib/constants";
 import { insertClientToBigQuery } from "@/lib/bigquery";
@@ -281,6 +282,13 @@ export async function POST(req: NextRequest) {
   });
 
   invalidateClientsCache();
+
+  // A new client starts the SOP at Phase 1: its signed-quote steps are pending
+  // (clients that existed before them get them as "baseline" done).
+  await db
+    .insert(clientOnboardingSteps)
+    .values([...BASELINE_STEP_KEYS].map((stepKey) => ({ clientIdCode, stepKey, status: "pending" })))
+    .onConflictDoNothing();
 
   // Also insert into BigQuery AAC table so SEO manager can see it
   try {

@@ -24,10 +24,41 @@ export const OPTIONAL_STEP_KEYS: ReadonlySet<string> = new Set(["generate_listin
 
 /** Aggregate completion predicate: treats optional steps as always satisfied. */
 export function isStepSatisfied(step: { key: string; status: string }): boolean {
-  return step.status === "completed" || OPTIONAL_STEP_KEYS.has(step.key);
+  return step.status === "completed" || step.status === "skipped" || OPTIONAL_STEP_KEYS.has(step.key);
+}
+
+/** Statuses that count as done: "skipped" carries a reason in metadata.skipReason. */
+export const DONE_STATUSES = ["completed", "skipped"] as const;
+
+/**
+ * Steps added after most clients were already onboarded (SOP Phase 1, Dec 2026).
+ * A client created before them gets them marked done ("baseline") the first
+ * time its onboarding opens, unless it is still being onboarded (below); new
+ * clients get them as pending when they are created.
+ */
+export const BASELINE_STEP_KEYS: ReadonlySet<string> = new Set(["verify_quote", "new_client_signed"]);
+
+/** Clients still onboarding when Phase 1 shipped: these keep the new steps pending. */
+export function keepsBaselineStepsOpen(clientIdCode: string, clientName: string | null | undefined): boolean {
+  return clientIdCode.trim().toUpperCase() === "LAL" || /merkato/i.test(clientName ?? "");
 }
 
 export const ONBOARDING_STEPS: OnboardingStepDef[] = [
+  // ── SOP Phase 1: Share Signed Quote (Operations, Day 0) ──
+  {
+    key: "verify_quote",
+    label: "Verify Quote Details",
+    description: "Open the signed quote and confirm the client info, sections and line items, monthly vs one-time pricing, start date and billing terms, add-ons and custom notes. Flag optional items that change scope, non-standard pricing or custom deliverables.",
+    order: 0,
+    parent: "signed_quote",
+  },
+  {
+    key: "new_client_signed",
+    label: "Send \"New Client Signed\" Notification",
+    description: "Within 1–2 hours of the signature, Operations emails the team the services purchased, MRR and one-time fees, contract length, key dates, custom scope and the quote link.",
+    order: 0.1,
+    parent: "signed_quote",
+  },
   // ── Step 1: Create Client ──
   {
     key: "create_client",
@@ -276,13 +307,14 @@ export const PARENT_GROUPS = ["client_users", "amazon_access", "intentwise", "in
 
 /** Display labels for parent groups (shown in UI as section headers) */
 export const PARENT_GROUP_LABELS: Record<string, { order: number; label: string }> = {
-  create_client:     { order: 1, label: "1. Create Client" },
-  assign_team:       { order: 2, label: "2. Assign Team" },
-  setup_asana:       { order: 3, label: "3. Setup Asana Project" },
+  signed_quote:      { order: 0, label: "Phase 1 · Share Signed Quote" },
+  create_client:     { order: 1, label: "Phase 2 · Create Client" },
+  assign_team:       { order: 2, label: "Phase 2 · Assign Team" },
+  setup_asana:       { order: 3, label: "Phase 2 · Setup Asana Project" },
   setup_timeline:    { order: 4, label: "4. Setup Starting Day & Timeline" },
   client_users:      { order: 5, label: "5. Add Client Users" },
-  drive_folders:     { order: 6, label: "4. Create Drive Folders" },
-  send_onboarding_email: { order: 7, label: "5. Send Onboarding Email" },
+  drive_folders:     { order: 6, label: "Phase 2 · Create Drive Folders" },
+  send_onboarding_email: { order: 7, label: "Phase 2 · Send Welcome Email" },
   amazon_access:     { order: 8, label: "8. Amazon Access" },
   intentwise:        { order: 9, label: "9. Setup Intentwise" },
   intentwise_amc:    { order: 10, label: "10. Setup Intentwise AMC" },

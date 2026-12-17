@@ -3,10 +3,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/auth-db";
 import { db } from "@/lib/db";
-import { aac, clientOnboardingSteps, driveFolders, master, users } from "@/lib/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { aac, clientOnboardingSteps, driveFolders, master, newBusinessOpportunities, newBusinessQuotes, users } from "@/lib/db/schema";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { stepDueDate, isIsoDate } from "@/lib/onboarding/schedule";
+import { normalizeStage } from "@/lib/new-business";
 import { clientFolderParentName, resolveClientFolderParent } from "@/lib/onboarding/client-folder-routing";
-import { ONBOARDING_STEPS, PARENT_GROUP_LABELS, isMultiStepParent, getStepsForParent } from "@/lib/onboarding/steps";
+import { BASELINE_STEP_KEYS, ONBOARDING_STEPS, PARENT_GROUP_LABELS, isMultiStepParent, isStepSatisfied, keepsBaselineStepsOpen } from "@/lib/onboarding/steps";
 import { withDbTimeout, DbTimeoutError } from "@/lib/db/with-timeout";
 
 export async function GET(
@@ -68,10 +70,69 @@ async function getOnboarding(
 
   // Fetch aac data for pre-populating step metadata
   const [client] = await db
-    .select({ rawData: aac.rawData, onboardingDate: aac.onboardingDate, clientType: aac.clientType, asanaProjectGid: aac.asanaProjectGid, clientStatus: aac.clientStatus })
+    .select({ clientName: aac.clientName, rawData: aac.rawData, onboardingDate: aac.onboardingDate, clientType: aac.clientType, asanaProjectGid: aac.asanaProjectGid, clientStatus: aac.clientStatus })
     .from(aac)
     .where(eq(aac.clientIdCode, clientIdCode))
     .limit(1);
+  // Steps added after most clients were onboarded (SOP Phase 1): an existing client
+  // without a row gets them done as "baseline", except the ones still onboarding.
+  const baselineOpen = keepsBaselineStepsOpen(clientIdCode, client?.clientName);
+  for (const key of BASELINE_STEP_KEYS) {
+    if (stepMap.has(key)) continue;
+    const now = new Date();
+    const values = baselineOpen
+      ? { status: "pending", completedAt: null, completedBy: null }
+      : { status: "completed", completedAt: now, completedBy: "baseline" };
+    await db
+      .insert(clientOnboardingSteps)
+      .values({ clientIdCode, stepKey: key, ...values, metadata: {} })
+      .onConflictDoNothing();
+    stepMap.set(key, { id: "", clientIdCode, stepKey: key, metadata: {}, assigneeId: null, createdAt: now, updatedAt: now, ...values });
+  }
+
+  // Signing date (Day 0 of the SOP): set by hand on create_client, else the accepted
+  // quote / won deal for this client, else the client's onboarding date.
+  const createMeta = (stepMap.get("create_client")?.metadata ?? {}) as Record<string, unknown>;
+  let signedOn: string | null = isIsoDate(createMeta.signedOn) ? createMeta.signedOn : null;
+  let signedOnSource: "manual" | "quote" | "deal" | "onboarding_date" | "created" | null = signedOn ? "manual" : null;
+  if (!signedOn) {
+    const deals = await db
+      .select({ id: newBusinessOpportunities.id, closedAt: newBusinessOpportunities.closedAt, stage: newBusinessOpportunities.stage })
+      .from(newBusinessOpportunities)
+      .where(eq(newBusinessOpportunities.clientIdCode, clientIdCode));
+    const [accepted] = await db
+      .select({ acceptedAt: newBusinessQuotes.acceptedAt })
+      .from(newBusinessQuotes)
+      .where(
+        and(
+          isNotNull(newBusinessQuotes.acceptedAt),
+          eq(newBusinessQuotes.ignored, false),
+          deals.length
+            ? or(eq(newBusinessQuotes.clientIdCode, clientIdCode), inArray(newBusinessQuotes.opportunityId, deals.map((d) => d.id)))
+            : eq(newBusinessQuotes.clientIdCode, clientIdCode),
+        ),
+      )
+      .orderBy(desc(newBusinessQuotes.acceptedAt))
+      .limit(1);
+    const wonAt = deals.filter((d) => normalizeStage(d.stage) === "won" && d.closedAt).map((d) => d.closedAt as Date).sort((a, b) => b.getTime() - a.getTime())[0];
+    if (accepted?.acceptedAt) {
+      signedOn = accepted.acceptedAt.toISOString().slice(0, 10);
+      signedOnSource = "quote";
+    } else if (wonAt) {
+      signedOn = wonAt.toISOString().slice(0, 10);
+      signedOnSource = "deal";
+    } else if (client?.onboardingDate) {
+      signedOn = client.onboardingDate.toISOString().slice(0, 10);
+      signedOnSource = "onboarding_date";
+    } else {
+      const created = rows.find((r) => r.stepKey === "create_client")?.createdAt;
+      if (created) {
+        signedOn = created.toISOString().slice(0, 10);
+        signedOnSource = "created";
+      }
+    }
+  }
+
   const intentwiseId = client?.rawData?.IntentwiseID?.trim() || null;
   const intentwiseAmcId = client?.rawData?.IntentwiseIDAMC?.trim() || null;
   const intentwiseName = client?.rawData?.IntentwiseName?.trim() || null;
@@ -284,6 +345,11 @@ async function getOnboarding(
     };
   });
 
+  const withDue = steps.map((s) => ({
+    ...s,
+    dueDate: stepDueDate(s.key, signedOn, (s.metadata as Record<string, unknown> | null)?.dueDate),
+  }));
+
   // Compute parent group statuses
   const parentGroups = new Map<string, {
     label: string;
@@ -294,12 +360,12 @@ async function getOnboarding(
 
   for (const [parentKey, meta] of Object.entries(PARENT_GROUP_LABELS)) {
     const multiStep = isMultiStepParent(parentKey);
-    const children = steps.filter((s) => s.parent === parentKey);
+    const children = withDue.filter((s) => s.parent === parentKey);
 
     let status: "pending" | "in_progress" | "completed" = "pending";
     if (children.length > 0) {
-      const allCompleted = children.every((s) => s.status === "completed");
-      const anyStarted = children.some((s) => s.status === "completed" || s.status === "in_progress");
+      const allCompleted = children.every((s) => isStepSatisfied(s));
+      const anyStarted = children.some((s) => isStepSatisfied(s) || s.status === "in_progress");
       if (allCompleted) status = "completed";
       else if (anyStarted) status = "in_progress";
     }
@@ -314,5 +380,5 @@ async function getOnboarding(
 
   const groups = Object.fromEntries(parentGroups);
 
-  return NextResponse.json({ clientIdCode, steps, groups });
+  return NextResponse.json({ clientIdCode, steps: withDue, groups, signedOn, signedOnSource });
 }

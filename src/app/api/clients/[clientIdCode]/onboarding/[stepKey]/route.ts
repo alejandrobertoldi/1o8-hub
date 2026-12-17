@@ -22,9 +22,10 @@ import {
   createAsanaOrgProbe,
 } from "@/lib/onboarding/create-asana-project";
 import { resolveAssigneeForProject } from "@/lib/onboarding/resolve-assignee";
+import { isIsoDate } from "@/lib/onboarding/schedule";
 
 // Keys that have their own dedicated route (automated steps)
-const DEDICATED_ROUTES = new Set(["drive_folders", "setup_asana", "send_onboarding_email"]);
+const DEDICATED_ROUTES = new Set(["drive_folders", "setup_asana", "send_onboarding_email", "new_client_signed"]);
 
 /** Sync step completion status to the corresponding Asana task */
 async function syncAsanaCompletion(clientIdCode: string, stepKey: string, completed: boolean) {
@@ -81,6 +82,69 @@ export async function POST(
   // Check for manual-complete flag (allows marking dedicated-route steps done without automation)
   const rawBody = await req.text();
   const body = rawBody ? JSON.parse(rawBody) : {};
+
+  // Schedule & skip — work on every step, dedicated ones included.
+  if (body.skip === true || body.unskip === true || "dueDate" in body || "signedOn" in body) {
+    const [existing] = await db
+      .select({ status: clientOnboardingSteps.status, metadata: clientOnboardingSteps.metadata })
+      .from(clientOnboardingSteps)
+      .where(and(eq(clientOnboardingSteps.clientIdCode, clientIdCode), eq(clientOnboardingSteps.stepKey, stepKey)))
+      .limit(1);
+    const meta = { ...((existing?.metadata as Record<string, unknown> | null) ?? {}) };
+    const by = session.user.email ?? session.user.name ?? "unknown";
+    const now = new Date();
+    let status = existing?.status ?? "pending";
+    let completedAt: Date | null | undefined;
+    let completedBy: string | null | undefined;
+
+    if (body.skip === true) {
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (reason.length < 3) return NextResponse.json({ error: "Say why the step is skipped" }, { status: 400 });
+      Object.assign(meta, { skipReason: reason.slice(0, 500), skippedBy: by, skippedAt: now.toISOString() });
+      status = "skipped";
+      completedAt = now;
+      completedBy = by;
+    } else if (body.unskip === true) {
+      delete meta.skipReason;
+      delete meta.skippedBy;
+      delete meta.skippedAt;
+      if (status === "skipped") {
+        status = "pending";
+        completedAt = null;
+        completedBy = null;
+      }
+    }
+    if ("dueDate" in body) {
+      if (body.dueDate === null || body.dueDate === "") delete meta.dueDate;
+      else if (isIsoDate(body.dueDate)) meta.dueDate = body.dueDate;
+      else return NextResponse.json({ error: "dueDate must be YYYY-MM-DD" }, { status: 400 });
+    }
+    if ("signedOn" in body) {
+      if (stepKey !== "create_client") return NextResponse.json({ error: "The signing date lives on create_client" }, { status: 400 });
+      if (body.signedOn === null || body.signedOn === "") delete meta.signedOn;
+      else if (isIsoDate(body.signedOn)) meta.signedOn = body.signedOn;
+      else return NextResponse.json({ error: "signedOn must be YYYY-MM-DD" }, { status: 400 });
+    }
+
+    const set = {
+      status,
+      metadata: meta,
+      updatedAt: now,
+      ...(completedAt !== undefined ? { completedAt } : {}),
+      ...(completedBy !== undefined ? { completedBy } : {}),
+    };
+    await db
+      .insert(clientOnboardingSteps)
+      .values({ clientIdCode, stepKey, ...set })
+      .onConflictDoUpdate({ target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey], set });
+    if (body.skip === true) {
+      await syncGanttOnStepComplete(clientIdCode, stepKey);
+      syncAsanaCompletion(clientIdCode, stepKey, true);
+    } else if (body.unskip === true) {
+      syncAsanaCompletion(clientIdCode, stepKey, false);
+    }
+    return NextResponse.json({ success: true, status });
+  }
 
   if (DEDICATED_ROUTES.has(stepKey) && !body.manualComplete) {
     return NextResponse.json({ error: "Use the dedicated route for this step" }, { status: 400 });

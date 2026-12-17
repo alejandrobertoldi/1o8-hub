@@ -42,6 +42,7 @@ import {
   ExternalLink,
   Copy,
   Check,
+  SkipForward,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +57,7 @@ import { ClientMark } from "@/components/onboarding/client-mark";
 import { DEFAULT_CLIENT_SECTIONS } from "@/lib/permissions";
 import { ARCHIVED_STEP_GROUPS, ASANA_CLIENT_TEMPLATE, isStepSatisfied, OPTIONAL_STEP_KEYS, PARENT_GROUP_LABELS } from "@/lib/onboarding/steps";
 import { ClientChecklistPanel } from "@/components/onboarding/client-checklist";
+import { NewClientSignedPanel, SignedOnBar, SignedQuoteSummaryCard, StepSchedule } from "@/components/onboarding/step-schedule";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -74,7 +76,8 @@ interface OnboardingStep {
   description: string;
   order: number;
   parent: string | null;
-  status: "pending" | "in_progress" | "completed" | "failed";
+  status: "pending" | "in_progress" | "completed" | "failed" | "skipped";
+  dueDate?: string | null;
   completedAt: string | null;
   completedBy: string | null;
   metadata: Record<string, unknown> | null;
@@ -90,6 +93,8 @@ interface OnboardingResponse {
     isMultiStep: boolean;
     status: "pending" | "in_progress" | "completed";
   }>;
+  signedOn?: string | null;
+  signedOnSource?: string | null;
 }
 
 // ── Status styling ─────────────────────────────────────────────────
@@ -112,6 +117,12 @@ const STATUS_CONFIG = {
     label: "Completed",
     className: "text-[var(--brand-green)]",
     badgeClassName: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400",
+  },
+  skipped: {
+    icon: SkipForward,
+    label: "Skipped",
+    className: "text-muted-foreground",
+    badgeClassName: "bg-stone-200 text-stone-600 dark:bg-muted dark:text-muted-foreground",
   },
   failed: {
     icon: AlertCircle,
@@ -1354,7 +1365,8 @@ function StepCard({
   const isStartingDayStep = step.key === "setup_timeline";
   const isIntentwiseId = step.key === "intentwise_id_provided" || step.key === "intentwise_amc_id_provided";
   const isMerchantIdStep = step.key === "iw_get_merchant_id";
-  const hasCustomInput = isEmailStep || isContactEmailStep || isStartingDayStep || isIntentwiseId || isMerchantIdStep;
+  const isPhase1Step = step.key === "verify_quote" || step.key === "new_client_signed";
+  const hasCustomInput = isEmailStep || isContactEmailStep || isStartingDayStep || isIntentwiseId || isMerchantIdStep || isPhase1Step;
   const existingIntentwiseId =
     step.metadata && typeof step.metadata === "object" && "intentwiseId" in step.metadata
       ? String(step.metadata.intentwiseId ?? "")
@@ -1476,6 +1488,7 @@ function StepCard({
               {config.label}
             </span>
           </div>
+          {!isManualStep && <StepSchedule clientIdCode={clientIdCode} step={step} />}
           {isManualStep ? (
             <dl className="mt-1.5 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-xs">
               <dt className="text-muted-foreground">Client ID Code</dt>
@@ -1500,6 +1513,10 @@ function StepCard({
             </dl>
           ) : (
             <p className="text-xs text-muted-foreground">{step.description}</p>
+          )}
+          {step.key === "verify_quote" && step.status !== "skipped" && <SignedQuoteSummaryCard clientIdCode={clientIdCode} />}
+          {step.key === "new_client_signed" && step.status !== "skipped" && (
+            <NewClientSignedPanel clientIdCode={clientIdCode} sentTo={typeof step.metadata?.sentTo === "string" ? step.metadata.sentTo : null} />
           )}
 
           {/* Drive folders: shortcut to folder structure config admin page */}
@@ -2460,7 +2477,7 @@ function CollapsibleGroup({
   clientType: "AIA" | "NTA" | null;
 }) {
   const requiredSteps = steps.filter((s) => !OPTIONAL_STEP_KEYS.has(s.key));
-  const doneCount = requiredSteps.filter((s) => s.status === "completed").length;
+  const doneCount = requiredSteps.filter((s) => isStepSatisfied(s)).length;
   const allDone = doneCount === requiredSteps.length;
   const [open, setOpen] = useState(!allDone);
   const qc = useQueryClient();
@@ -2492,6 +2509,7 @@ function CollapsibleGroup({
                 <div className="rounded-xl border bg-card text-card-foreground overflow-hidden">
                   <div className="p-5">
                     <AssignTeamInline step={assignTeamStep} clientIdCode={clientIdCode} teamMembers={teamMembers} />
+                    <StepSchedule clientIdCode={clientIdCode} step={assignTeamStep} />
                   </div>
                 </div>
                 <AsanaPanel clientIdCode={clientIdCode} stepKey="assign_team" teamMembers={teamMembers} />
@@ -2768,6 +2786,7 @@ export default function OnboardingPage() {
         )}
 
         {/* Steps */}
+        {data && <SignedOnBar clientIdCode={clientIdCode} signedOn={data.signedOn ?? null} source={data.signedOnSource ?? null} />}
         {data && (
           <SectionList
             steps={allSteps.toSorted((a, b) => a.order - b.order)}

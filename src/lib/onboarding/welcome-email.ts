@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════
 // Client welcome email (onboarding step "send_onboarding_email").
 // Follows the Client Onboarding SOP v2 (April 2026): Phase 2.2 welcome
-// template, the Phase 2.3 access checklist (details from Phase 4) and the
+// template, the access checklist the team sends (Phase 2.3) and the
 // 15-day timeline. Pure, so the preview and the sent email are the same.
 // ═══════════════════════════════════════════════════════════════
 
@@ -49,19 +49,69 @@ const h2 = (t: string) =>
 const li = (html: string) => `<li style="margin-bottom:6px;">${html}</li>`;
 const link = (href: string, text: string) => `<a href="${esc(href)}" style="color:${INK};font-weight:600;">${esc(text)}</a>`;
 
-/** Access the team needs, by platform (SOP Phase 4). */
-const ACCESS_ITEMS: string[] = [
-  `<strong>Google Analytics (GA4)</strong>: Admin → Property access management → Add users → <strong>analytics@1o8.agency</strong> (the letter “o”, not zero) as Editor or Administrator.`,
-  `<strong>Google Tag Manager</strong>: Admin → User Management → Add user → <strong>analytics@1o8.agency</strong> as Administrator.`,
-  `<strong>Google Ads</strong>: send us your 10-digit Customer ID (top-right corner). We'll send a link request from our manager account; please approve it.`,
-  `<strong>Meta Business Manager</strong>: Settings → Partners → Add partner → Partner ID <strong>251576439049474</strong>. Share Ad Accounts, Pages, Instagram accounts, Pixels, Catalogs and Lead Forms with Admin permission.`,
-  `<strong>LinkedIn Ads</strong> (if applicable): Partners → Add partner → Business Manager ID <strong>7430310643175432192</strong>. Share Ad Accounts, Company Pages and the Insight Tag.`,
-  `<strong>TikTok Ads</strong> (if applicable): Assets → Permissions → Add user → <strong>analytics@1o8.agency</strong> as Admin.`,
-  `<strong>Shopify</strong>: Settings → Users and permissions → Collaborators. Send us the collaborator request code and your store URL.`,
-  `<strong>WordPress / Squarespace / Webflow</strong>: add <strong>derrick.haisman@1o8.agency</strong> as Administrator.`,
-  `<strong>Search Console, Business Profile and Merchant Center</strong>: add us with full / manager / admin access.`,
-  `<strong>Email marketing or CRM</strong> (Klaviyo, HubSpot, Mailchimp): add <strong>tiffani.bassett@1o8.agency</strong> as Admin.`,
-  `<strong>Brand assets</strong>: logos, fonts, photos, videos and brand guidelines.`,
+/**
+ * The 1O8 Access Checklist, as the team sends it to clients (the per-client
+ * "Access Checklist" docs in the Team Drive, e.g. Merkato's, Dec 2026).
+ */
+export const ACCESS_CHECKLIST: { section: string; items: string[] }[] = [
+  {
+    section: "Access",
+    items: [
+      `<strong>Google Analytics</strong>: grant admin access to <strong>analytics@1o8.agency</strong>.`,
+      `<strong>Google Tag Manager</strong>: grant admin access to <strong>analytics@1o8.agency</strong>.`,
+      `<strong>Google Merchant Center</strong>: grant admin access to <strong>analytics@1o8.agency</strong>. If you don't have one set up, our team can help.`,
+    ],
+  },
+  {
+    section: "Paid media",
+    items: [
+      `<strong>Google Ads</strong>: send us your Google Ads ID (it can be created with the same email as your Google Analytics account). We'll request admin access from analytics@1o8.agency; please accept the request that arrives in the admin inbox.`,
+      `<strong>Meta Business Manager</strong>: add 1o8 as a Partner with admin access to the Ad account, Pixel, Facebook Page and Instagram (plus catalogs and Lead Ads if you use them). <strong>Partner ID: 251576439049474</strong>.`,
+      `<strong>Facebook Page</strong>: send us your Business Manager ID and we'll request access. Page and ad account need separate permissions: click each asset on the left, grant permissions on the right, then confirm.`,
+      `<strong>TikTok</strong> (if applicable).`,
+    ],
+  },
+  {
+    section: "Website / CMS",
+    items: [`<strong>Shopify</strong>: send us the URL you use to log in and the collaborator request code for your store; we'll request access as a partner.`],
+  },
+  {
+    section: "Brand assets",
+    items: [
+      `Brand messaging guidelines, logo assets and media style guides (if available).`,
+      `Any pitch, sales or brand decks and marketing assets that help us learn the brand; PR strategy.`,
+    ],
+  },
+  {
+    section: "Creative assets",
+    items: [
+      `Fonts, photography, videos and designed assets (via your DAM, Dropbox or Google Drive), in the highest resolution available (.png images, .mp4 videos).`,
+      `Past creative: successful and unsuccessful examples or campaigns.`,
+    ],
+  },
+  {
+    section: "Product",
+    items: [`Full product catalog: item names, SKUs, UPCs, ASINs, descriptions and details.`],
+  },
+  {
+    section: "Additional, if applicable",
+    items: [
+      `Email lists, historical and sales data, dashboards or reports.`,
+      `Trade show, marketing &amp; promo and content calendars; affiliate information.`,
+      `Retail zip codes for geo-targeting opportunities.`,
+    ],
+  },
+];
+
+/** How-to links sent with the checklist ("Guides + support"). */
+export const ACCESS_GUIDES: { label: string; url: string }[] = [
+  { label: "Grant admin access to Facebook Business Manager", url: "https://www.facebook.com/business/help/2169003770027706?id=2190812977867143" },
+  { label: "Find your FB Business Manager ID", url: "https://www.facebook.com/business/help/1181250022022158?id=180505742745347" },
+  { label: "Grant Facebook Page edit access", url: "https://www.facebook.com/help/187316341316631" },
+  { label: "Grant access to Google Ads", url: "https://support.google.com/google-ads/answer/6372672?hl=en" },
+  { label: "Grant access to Google Analytics", url: "https://support.google.com/analytics/answer/2884495?hl=en" },
+  { label: "Grant access to Google Merchant Center", url: "https://support.google.com/merchants/answer/12160472?hl=en" },
+  { label: "Grant access to Microsoft Advertising", url: "https://help.ads.microsoft.com/#apex/ads/en/52004/0" },
 ];
 
 export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; html: string } {
@@ -108,9 +158,13 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; 
     <p style="margin:0;">An initial meeting to deeply understand your business, goals and priorities. ${booking}</p>
 
     ${h2("2. Access checklist")}
-    <p style="margin:0 0 8px;">These are the platforms and information we need to get started. Only the ones that apply to your scope; our team can help with any step.</p>
-    <ul style="padding-left:20px;margin:8px 0;">${ACCESS_ITEMS.map(li).join("")}</ul>
-    <p style="margin:8px 0 0;">If an account uses two-factor authentication, let us know who can approve the codes and we'll set it up together on a quick call.</p>
+    <p style="margin:0 0 8px;">The information, access and assets we need to get started. Please review it and provide access or directions where they apply to your scope.</p>
+    ${ACCESS_CHECKLIST.map(
+      (g) => `<p style="margin:12px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${SLATE};">${g.section}</p><ul style="padding-left:20px;margin:4px 0;">${g.items.map(li).join("")}</ul>`,
+    ).join("")}
+    <p style="margin:12px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${SLATE};">Guides + support</p>
+    <ul style="padding-left:20px;margin:4px 0;">${ACCESS_GUIDES.map((g) => li(link(g.url, g.label))).join("")}</ul>
+    <p style="margin:8px 0 0;">If you run into issues or confusion with any of the above, reach out to your point of contact and we'll set up instructions or a quick call to resolve it.</p>
     ${assets}
 
     ${h2("3. Timeline (15-day onboarding)")}
