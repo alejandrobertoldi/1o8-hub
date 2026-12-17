@@ -14,6 +14,9 @@ export const STEP_DUE_DAY: Record<string, number> = {
   assign_team: 1,
   setup_asana: 1,
   drive_folders: 1,
+  store_contract: 1,
+  slack_channel: 1,
+  access_checklist: 1,
   send_onboarding_email: 1,
 };
 

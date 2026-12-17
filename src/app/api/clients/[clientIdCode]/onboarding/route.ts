@@ -7,6 +7,7 @@ import { aac, clientOnboardingSteps, driveFolders, master, newBusinessOpportunit
 import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { stepDueDate, isIsoDate } from "@/lib/onboarding/schedule";
 import { normalizeStage } from "@/lib/new-business";
+import { accessChecklistFolder, clientFolderLike, folderUrl } from "@/lib/onboarding/access-checklist-server";
 import { clientFolderParentName, resolveClientFolderParent } from "@/lib/onboarding/client-folder-routing";
 import { BASELINE_STEP_KEYS, ONBOARDING_STEPS, PARENT_GROUP_LABELS, isMultiStepParent, isStepSatisfied, keepsBaselineStepsOpen } from "@/lib/onboarding/steps";
 import { withDbTimeout, DbTimeoutError } from "@/lib/db/with-timeout";
@@ -77,7 +78,7 @@ async function getOnboarding(
   // Steps added after most clients were onboarded (SOP Phase 1): an existing client
   // without a row gets them done as "baseline", except the ones still onboarding.
   const baselineOpen = keepsBaselineStepsOpen(clientIdCode, client?.clientName);
-  for (const key of BASELINE_STEP_KEYS) {
+  for (const key of client ? BASELINE_STEP_KEYS : []) {
     if (stepMap.has(key)) continue;
     const now = new Date();
     const values = baselineOpen
@@ -160,6 +161,12 @@ async function getOnboarding(
   const driveFolderUrl = rootDriveFolder?.driveFolderId
     ? `https://drive.google.com/drive/folders/${rootDriveFolder.driveFolderId}`
     : null;
+
+  // Phase 2 folders: where the signed contract and the access checklist live.
+  const [contractsFolder, checklistFolder] = await Promise.all([
+    clientFolderLike(clientIdCode, "Contracts"),
+    accessChecklistFolder(clientIdCode),
+  ]);
 
   // master.count > 0 means CLR (and, for AIA, ALR) has been merged into master.
   // Used to auto-complete amazon_import_attributes (CLR) and amazon_import_catalog (ALR, AIA only).
@@ -276,6 +283,11 @@ async function getOnboarding(
         parentFolderUrl: `https://drive.google.com/drive/folders/${parent}`,
         parentFolderName: clientFolderParentName(client?.clientStatus),
       };
+    }
+
+    if (def.key === "store_contract" && contractsFolder) metadata = { ...metadata, folderUrl: folderUrl(contractsFolder) };
+    if (def.key === "access_checklist") {
+      metadata = { ...metadata, contacts: existingContacts.map((c) => c.email.toLowerCase()), ...(checklistFolder ? { folderUrl: folderUrl(checklistFolder) } : {}) };
     }
 
     // Auto-complete CLR/ALR import steps when master has been populated for this client.

@@ -597,6 +597,45 @@ export const driveClient = {
   },
 
   /**
+   * Create a Google Doc from HTML (Drive converts it on upload).
+   * @param name - Document title
+   * @param parentId - Destination folder ID
+   * @param html - Full HTML document
+   */
+  async createGoogleDocFromHtml(name: string, parentId: string, html: string): Promise<DriveFile> {
+    const token = await driveToken();
+    const metadata = JSON.stringify({ name, parents: [parentId], mimeType: "application/vnd.google-apps.document" });
+    const boundary = "----drivedoc" + Date.now();
+    const body =
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
+      `--${boundary}\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${html}\r\n--${boundary}--`;
+    const res = await fetch(`${UPLOAD_BASE}/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/related; boundary=${boundary}` },
+      body,
+    });
+    await checkResponse(res, "createGoogleDocFromHtml");
+    return res.json() as Promise<DriveFile>;
+  },
+
+  /**
+   * Share a file with one person (no Google notification email; the hub sends its own).
+   * @param role - "reader" | "commenter" | "writer"
+   */
+  async shareWithUser(fileId: string, email: string, role: "reader" | "commenter" | "writer"): Promise<void> {
+    const token = await driveToken();
+    const res = await fetch(
+      `${DRIVE_BASE}/files/${encodeURIComponent(fileId)}/permissions?supportsAllDrives=true&sendNotificationEmail=false`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ role, type: "user", emailAddress: email }),
+      }
+    );
+    await checkResponse(res, "shareWithUser");
+  },
+
+  /**
    * Ping the shared drive by creating and immediately deleting a test folder.
    * Verifies that credentials and drive access are correctly configured.
    */

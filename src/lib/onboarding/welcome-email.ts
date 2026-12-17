@@ -22,6 +22,8 @@ export interface WelcomeEmailInput {
   bookingUrl?: string | null;
   /** The client's folder in the 1o8 Drive, for brand assets. */
   driveFolderUrl?: string | null;
+  /** The client's Access Checklist doc, once it is shared with them. */
+  accessChecklistUrl?: string | null;
 }
 
 /** Roles shown in "Your dedicated team", in this order (AAC raw_data keys → label). */
@@ -159,6 +161,7 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; 
 
     ${h2("2. Access checklist")}
     <p style="margin:0 0 8px;">The information, access and assets we need to get started. Please review it and provide access or directions where they apply to your scope.</p>
+    ${input.accessChecklistUrl ? `<p style="margin:0 0 8px;">You can also track it in ${link(input.accessChecklistUrl, "your Access Checklist doc")}.</p>` : ""}
     ${ACCESS_CHECKLIST.map(
       (g) => `<p style="margin:12px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${SLATE};">${g.section}</p><ul style="padding-left:20px;margin:4px 0;">${g.items.map(li).join("")}</ul>`,
     ).join("")}

@@ -57,6 +57,7 @@ import { ClientMark } from "@/components/onboarding/client-mark";
 import { DEFAULT_CLIENT_SECTIONS } from "@/lib/permissions";
 import { ARCHIVED_STEP_GROUPS, ASANA_CLIENT_TEMPLATE, isStepSatisfied, OPTIONAL_STEP_KEYS, PARENT_GROUP_LABELS } from "@/lib/onboarding/steps";
 import { ClientChecklistPanel } from "@/components/onboarding/client-checklist";
+import { AccessChecklistPanel, ContractPanel, SlackChannelPanel } from "@/components/onboarding/phase2-panels";
 import { NewClientSignedPanel, SignedOnBar, SignedQuoteSummaryCard, StepSchedule } from "@/components/onboarding/step-schedule";
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -1365,7 +1366,7 @@ function StepCard({
   const isStartingDayStep = step.key === "setup_timeline";
   const isIntentwiseId = step.key === "intentwise_id_provided" || step.key === "intentwise_amc_id_provided";
   const isMerchantIdStep = step.key === "iw_get_merchant_id";
-  const isPhase1Step = step.key === "verify_quote" || step.key === "new_client_signed";
+  const isPhase1Step = ["verify_quote", "new_client_signed", "store_contract", "slack_channel", "access_checklist"].includes(step.key);
   const hasCustomInput = isEmailStep || isContactEmailStep || isStartingDayStep || isIntentwiseId || isMerchantIdStep || isPhase1Step;
   const existingIntentwiseId =
     step.metadata && typeof step.metadata === "object" && "intentwiseId" in step.metadata
@@ -1518,6 +1519,15 @@ function StepCard({
           {step.key === "new_client_signed" && step.status !== "skipped" && (
             <NewClientSignedPanel clientIdCode={clientIdCode} sentTo={typeof step.metadata?.sentTo === "string" ? step.metadata.sentTo : null} />
           )}
+          {step.key === "access_checklist" && step.status !== "skipped" && (
+            <AccessChecklistPanel
+              clientIdCode={clientIdCode}
+              metadata={step.metadata}
+              contacts={Array.isArray(step.metadata?.contacts) ? (step.metadata.contacts as string[]) : []}
+            />
+          )}
+          {step.key === "store_contract" && step.status !== "skipped" && <ContractPanel clientIdCode={clientIdCode} metadata={step.metadata} />}
+          {step.key === "slack_channel" && step.status !== "skipped" && <SlackChannelPanel clientIdCode={clientIdCode} metadata={step.metadata} />}
 
           {/* Drive folders: shortcut to folder structure config admin page */}
           {step.key === "drive_folders" && (() => {

@@ -23,9 +23,10 @@ import {
 } from "@/lib/onboarding/create-asana-project";
 import { resolveAssigneeForProject } from "@/lib/onboarding/resolve-assignee";
 import { isIsoDate } from "@/lib/onboarding/schedule";
+import { contractFolderFiles } from "@/lib/onboarding/access-checklist-server";
 
 // Keys that have their own dedicated route (automated steps)
-const DEDICATED_ROUTES = new Set(["drive_folders", "setup_asana", "send_onboarding_email", "new_client_signed"]);
+const DEDICATED_ROUTES = new Set(["drive_folders", "setup_asana", "send_onboarding_email", "new_client_signed", "access_checklist"]);
 
 /** Sync step completion status to the corresponding Asana task */
 async function syncAsanaCompletion(clientIdCode: string, stepKey: string, completed: boolean) {
@@ -144,6 +145,38 @@ export async function POST(
       syncAsanaCompletion(clientIdCode, stepKey, false);
     }
     return NextResponse.json({ success: true, status });
+  }
+
+  // Slack channel: link it and the step is done.
+  if (stepKey === "slack_channel" && typeof body.slackUrl === "string") {
+    const url = body.slackUrl.trim();
+    if (!/^https:\/\/[\w.-]*slack\.com\//i.test(url) && !/^#[\w-]+$/.test(url)) {
+      return NextResponse.json({ error: "Paste the channel link (https://….slack.com/…) or its #name" }, { status: 400 });
+    }
+    const by = session.user.email ?? session.user.name ?? "unknown";
+    const now = new Date();
+    const values = { status: "completed", completedAt: now, completedBy: by, metadata: { slackUrl: url } };
+    await db
+      .insert(clientOnboardingSteps)
+      .values({ clientIdCode, stepKey, ...values })
+      .onConflictDoUpdate({ target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey], set: { ...values, updatedAt: now } });
+    syncAsanaCompletion(clientIdCode, stepKey, true);
+    return NextResponse.json({ success: true, status: "completed" });
+  }
+
+  // Signed contract: done once the client's Contracts & SOWs folder has a file in it.
+  if (stepKey === "store_contract" && body.checkContract === true) {
+    const { folderId, files } = await contractFolderFiles(clientIdCode);
+    if (!folderId) return NextResponse.json({ error: "The client has no Contracts & SOWs folder yet: create the Drive folders first." }, { status: 400 });
+    if (files.length === 0) return NextResponse.json({ success: false, status: "pending", files });
+    const by = session.user.email ?? session.user.name ?? "unknown";
+    const now = new Date();
+    const values = { status: "completed", completedAt: now, completedBy: by, metadata: { files: files.slice(0, 20) } };
+    await db
+      .insert(clientOnboardingSteps)
+      .values({ clientIdCode, stepKey, ...values })
+      .onConflictDoUpdate({ target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey], set: { ...values, updatedAt: now } });
+    return NextResponse.json({ success: true, status: "completed", files });
   }
 
   if (DEDICATED_ROUTES.has(stepKey) && !body.manualComplete) {

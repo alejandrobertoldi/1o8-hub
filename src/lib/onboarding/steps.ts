@@ -36,11 +36,18 @@ export const DONE_STATUSES = ["completed", "skipped"] as const;
  * time its onboarding opens, unless it is still being onboarded (below); new
  * clients get them as pending when they are created.
  */
-export const BASELINE_STEP_KEYS: ReadonlySet<string> = new Set(["verify_quote", "new_client_signed"]);
+export const BASELINE_STEP_KEYS: ReadonlySet<string> = new Set([
+  "verify_quote",
+  "new_client_signed",
+  "store_contract",
+  "slack_channel",
+  "access_checklist",
+]);
 
 /** Clients still onboarding when Phase 1 shipped: these keep the new steps pending. */
 export function keepsBaselineStepsOpen(clientIdCode: string, clientName: string | null | undefined): boolean {
-  return clientIdCode.trim().toUpperCase() === "LAL" || /merkato/i.test(clientName ?? "");
+  const code = clientIdCode.trim().toUpperCase();
+  return code === "LAL" || code === "MRK" || /merkato/i.test(clientName ?? "");
 }
 
 export const ONBOARDING_STEPS: OnboardingStepDef[] = [
@@ -127,6 +134,29 @@ export const ONBOARDING_STEPS: OnboardingStepDef[] = [
     description: "Create the client's folder in the 1o8 Team Drive (Current Clients → 2026 Clients → 01 - Active Clients) with the standard tree: Admin, Strategy & Reporting, Client Resources, Creative, Paid Media, Organic Social, Email, SEO, WebDev and Archive.",
     order: 6,
     parent: "drive_folders",
+  },
+  // ── SOP Phase 2.4: Internal client setup (Operations) ──
+  {
+    key: "store_contract",
+    label: "Store Signed Contract",
+    description: "Save the signed contract, NDA and DPA (if any) in the client's \"01 - Contracts & SOWs\" folder.",
+    order: 6.3,
+    parent: "internal_setup",
+  },
+  {
+    key: "slack_channel",
+    label: "Create Slack Channel",
+    description: "Create the client's Slack channel (e.g. #client-name) with the team members, then link it here.",
+    order: 6.31,
+    parent: "internal_setup",
+  },
+  // ── SOP Phase 2.3: Access Checklist (Account Manager + Paid Media) ──
+  {
+    key: "access_checklist",
+    label: "Prepare Access Checklist",
+    description: "Create the client's \"1O8 Access Checklist\" doc in its \"03 - Onboarding & Access\" folder, adjust it to the scope (strike what doesn't apply) and share it with the client; the welcome email links it.",
+    order: 6.5,
+    parent: "access_checklist",
   },
   // ── Step 7: Send Onboarding Email ──
   {
@@ -314,6 +344,8 @@ export const PARENT_GROUP_LABELS: Record<string, { order: number; label: string 
   setup_timeline:    { order: 4, label: "4. Setup Starting Day & Timeline" },
   client_users:      { order: 5, label: "5. Add Client Users" },
   drive_folders:     { order: 6, label: "Phase 2 · Create Drive Folders" },
+  internal_setup:    { order: 6.3, label: "Phase 2 · Internal Setup" },
+  access_checklist:  { order: 6.5, label: "Phase 2 · Access Checklist" },
   send_onboarding_email: { order: 7, label: "Phase 2 · Send Welcome Email" },
   amazon_access:     { order: 8, label: "8. Amazon Access" },
   intentwise:        { order: 9, label: "9. Setup Intentwise" },
