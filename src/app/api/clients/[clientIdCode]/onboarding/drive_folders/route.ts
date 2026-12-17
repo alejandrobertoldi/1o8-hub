@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { aac, clientOnboardingSteps, driveFolders } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { createClientDriveFolders } from "@/lib/onboarding/create-drive-folders";
-import { resolveClientFolderParent } from "@/lib/onboarding/client-folder-routing";
+import { driveFolderIdFrom, resolveClientFolderParent } from "@/lib/onboarding/client-folder-routing";
 import { syncGanttOnStepComplete } from "@/lib/onboarding/sync-gantt";
 import { getErrorMessage } from "@/lib/api-utils";
 
@@ -25,8 +25,35 @@ export async function POST(
 
   const { clientIdCode } = await params;
 
-  // Manual complete toggle (for already-onboarded clients)
   const body = await req.json().catch(() => ({}));
+
+  // Link a client folder that already exists in Drive (made by hand): the hub stores it as the
+  // client's root folder, so the step links to it and "Run" later only adds missing subfolders.
+  if (typeof body.folderUrl === "string") {
+    const folderId = driveFolderIdFrom(body.folderUrl);
+    if (!folderId) return NextResponse.json({ error: "Paste a Google Drive folder link" }, { status: 400 });
+    const [client] = await db.select({ clientName: aac.clientName }).from(aac).where(eq(aac.clientIdCode, clientIdCode)).limit(1);
+    const name = client?.clientName ? `${clientIdCode} - ${client.clientName}` : clientIdCode;
+    const [root] = await db
+      .select({ id: driveFolders.id })
+      .from(driveFolders)
+      .where(and(eq(driveFolders.clientIdCode, clientIdCode), eq(driveFolders.folderType, "client")))
+      .limit(1);
+    // Same path as createClientDriveFolders' root (the client code), so a later "Run" reuses it.
+    if (root) await db.update(driveFolders).set({ driveFolderId: folderId, name, path: clientIdCode }).where(eq(driveFolders.id, root.id));
+    else await db.insert(driveFolders).values({ clientIdCode, driveFolderId: folderId, folderType: "client", path: clientIdCode, name });
+    const driveFolderUrl = `https://drive.google.com/drive/folders/${folderId}`;
+    const who = session.user.email ?? session.user.name ?? "unknown";
+    const done = { status: "completed", completedAt: new Date(), completedBy: who, metadata: { driveFolderUrl, linkedManually: true }, updatedAt: new Date() };
+    await db
+      .insert(clientOnboardingSteps)
+      .values({ clientIdCode, stepKey: "drive_folders", ...done })
+      .onConflictDoUpdate({ target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey], set: done });
+    await syncGanttOnStepComplete(clientIdCode, "drive_folders");
+    return NextResponse.json({ success: true, status: "completed", driveFolderUrl });
+  }
+
+  // Manual complete toggle (for already-onboarded clients)
   if (body.manualComplete) {
     const [existing] = await db
       .select({ status: clientOnboardingSteps.status })

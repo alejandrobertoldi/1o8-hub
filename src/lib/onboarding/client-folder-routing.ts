@@ -40,3 +40,23 @@ export function resolveClientFolderParent(
       return activeFolderId;
   }
 }
+
+/** Human name of the Team Drive folder a client's root folder lives in (same rule as above). */
+export function clientFolderParentName(status: string | null | undefined): string {
+  switch (status) {
+    case "Prospect":
+      return "Current Clients / New Business";
+    case "Inactive":
+      return "2026 Clients / 02 - Inactive Clients";
+    default:
+      return "2026 Clients / 01 - Active Clients";
+  }
+}
+
+/** A Drive folder id from a folder link (…/folders/<id>, ?id=<id>) or a bare id. */
+export function driveFolderIdFrom(input: string): string | null {
+  const v = input.trim();
+  const m = v.match(/\/folders\/([\w-]{10,})/) ?? v.match(/[?&]id=([\w-]{10,})/);
+  if (m) return m[1];
+  return /^[\w-]{20,}$/.test(v) ? v : null;
+}

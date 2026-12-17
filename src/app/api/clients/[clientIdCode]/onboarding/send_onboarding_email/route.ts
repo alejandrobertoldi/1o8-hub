@@ -3,11 +3,24 @@ import { hasAdminPowers } from "@/lib/roles";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/auth-db";
 import { db } from "@/lib/db";
-import { aac, clientOnboardingSteps, driveFolders, users } from "@/lib/db/schema";
+import { clientOnboardingSteps, users } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { sendEmail, buildOnboardingEmail } from "@/lib/email";
+import { sendEmail } from "@/lib/email";
+import { loadWelcomeEmail } from "@/lib/onboarding/welcome-email-server";
 import { syncGanttOnStepComplete } from "@/lib/onboarding/sync-gantt";
 import { getErrorMessage } from "@/lib/api-utils";
+
+/** GET ?bookingUrl= — preview of the welcome email exactly as it will be sent. */
+export async function GET(req: NextRequest, { params }: { params: Promise<{ clientIdCode: string }> }) {
+  const session = await getAuthSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasAdminPowers(session.user.role) && session.user.role !== "editor") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const { clientIdCode } = await params;
+  const email = await loadWelcomeEmail(clientIdCode, req.nextUrl.searchParams.get("bookingUrl"));
+  return NextResponse.json(email);
+}
 
 export async function POST(
   req: NextRequest,
@@ -57,25 +70,15 @@ export async function POST(
     recipientEmails = [body.email.trim()];
   }
 
-  // Look up client name + drive folder + asana URL in parallel
-  const [clientRow, driveFolderRow, asanaStep] = await Promise.all([
-    db.select({ clientName: aac.clientName, rawData: aac.rawData }).from(aac).where(eq(aac.clientIdCode, clientIdCode)).limit(1).then((r) => r[0]),
-    db.select({ driveFolderId: driveFolders.driveFolderId }).from(driveFolders).where(and(eq(driveFolders.clientIdCode, clientIdCode), eq(driveFolders.folderType, "client"))).limit(1).then((r) => r[0]),
-    db.select({ metadata: clientOnboardingSteps.metadata }).from(clientOnboardingSteps).where(and(eq(clientOnboardingSteps.clientIdCode, clientIdCode), eq(clientOnboardingSteps.stepKey, "setup_asana"))).limit(1).then((r) => r[0]),
-  ]);
-
-  const clientName = clientRow?.clientName || clientIdCode;
-  const driveFolderUrl = driveFolderRow?.driveFolderId
-    ? `https://drive.google.com/drive/folders/${driveFolderRow.driveFolderId}`
-    : undefined;
-  const asanaUrl =
-    asanaStep?.metadata && typeof asanaStep.metadata === "object" && "projectUrl" in asanaStep.metadata
-      ? String(asanaStep.metadata.projectUrl)
-      : undefined;
+  const bookingUrl = typeof body.bookingUrl === "string" ? body.bookingUrl.trim() : "";
+  if (bookingUrl && !/^https:\/\//i.test(bookingUrl)) {
+    return NextResponse.json({ error: "The booking link must start with https://" }, { status: 400 });
+  }
+  const welcome = await loadWelcomeEmail(clientIdCode, bookingUrl || null);
 
   // If no emails provided, fall back to AAC contact email or client-role user
   if (recipientEmails.length === 0) {
-    const contactEmail = clientRow?.rawData?.ClientContactEmail1?.trim();
+    const contactEmail = welcome.recipients[0];
     if (contactEmail) {
       recipientEmails = [contactEmail];
     } else {
@@ -95,16 +98,12 @@ export async function POST(
     );
   }
 
-  // Build email with injected links
-  const { subject, html } = buildOnboardingEmail(clientName, {
-    portalUrl: "https://www.marketfoundryhub.com/portal",
-    driveFolderUrl,
-    asanaUrl,
-  });
+  const { subject, html } = welcome;
+  const replyTo = welcome.replyTo ?? undefined;
 
   try {
     const results = await Promise.all(
-      recipientEmails.map((to) => sendEmail({ to, subject, html }))
+      recipientEmails.map((to) => sendEmail({ to, subject, html, replyTo }))
     );
     const sent = results.every(Boolean);
     const sentTo = recipientEmails.join(", ");
@@ -140,7 +139,7 @@ export async function POST(
         status: "completed",
         completedAt: new Date(),
         completedBy: session.user.email ?? session.user.name ?? "unknown",
-        metadata: { sentTo },
+        metadata: { sentTo, bookingUrl: bookingUrl || null },
       })
       .onConflictDoUpdate({
         target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey],
@@ -148,7 +147,7 @@ export async function POST(
           status: "completed",
           completedAt: new Date(),
           completedBy: session.user.email ?? session.user.name ?? "unknown",
-          metadata: { sentTo },
+          metadata: { sentTo, bookingUrl: bookingUrl || null },
           updatedAt: new Date(),
         },
       });

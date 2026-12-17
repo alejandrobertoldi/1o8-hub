@@ -457,7 +457,15 @@ async function autoAssignGanttTasks(
 
     await db
       .insert(clientOnboardingSteps)
-      .values({ clientIdCode, stepKey: stepDef.key, status: "pending", assigneeId: userId })
+      // The client exists by now, so "Create Client" starts completed.
+      .values({
+        clientIdCode,
+        stepKey: stepDef.key,
+        assigneeId: userId,
+        ...(stepDef.key === "create_client"
+          ? { status: "completed", completedAt: new Date(), completedBy: "auto" }
+          : { status: "pending" }),
+      })
       .onConflictDoUpdate({
         target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey],
         set: { assigneeId: userId, updatedAt: new Date() },

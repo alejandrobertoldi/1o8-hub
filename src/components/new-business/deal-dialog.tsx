@@ -18,8 +18,10 @@ import {
 } from "@/components/ui/dialog";
 import {
   BUSINESS_UNITS,
+  CLOSED_STAGES,
   INDUSTRIES,
   LOST_REASONS,
+  OPEN_STAGES,
   SCOPE_CATEGORIES,
   SERVICES,
   SOURCES,
@@ -297,6 +299,114 @@ export function DealDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {/* Stage first: it is what this module tracks. */}
+        <div className="space-y-3 rounded-xl border-2 border-brand/50 bg-brand/5 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Deal stage</p>
+            <p className="text-xs text-muted-foreground">
+              {stageMoved && <span className="mr-2 font-semibold text-foreground">Was {stageLabel(existing!.stage)}</span>}
+              To move on: {STAGES.find((x) => x.id === form.stage)?.exit}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {OPEN_STAGES.map((x, i) => {
+              const at = OPEN_STAGES.findIndex((y) => y.id === form.stage);
+              const current = x.id === form.stage;
+              return (
+                <button
+                  key={x.id}
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, stage: x.id }))}
+                  className={cn(
+                    "rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
+                    current
+                      ? "border-brand bg-brand text-brand-foreground shadow-sm"
+                      : at >= 0 && i < at
+                        ? "border-brand/40 bg-brand/15 text-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {x.label}
+                  <span className="ml-1 text-[11px] opacity-70">{Math.round(x.probability * 100)}%</span>
+                </button>
+              );
+            })}
+            <span className="mx-1 h-6 w-px bg-border" aria-hidden />
+            {CLOSED_STAGES.map((x) => {
+              const current = x.id === form.stage;
+              const tone =
+                x.id === "won"
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : x.id === "lost"
+                    ? "border-red-600 bg-red-600 text-white"
+                    : "border-slate-500 bg-slate-500 text-white";
+              return (
+                <button
+                  key={x.id}
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, stage: x.id }))}
+                  className={cn(
+                    "rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
+                    current ? tone : "border-border bg-background text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {x.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {wonBlocked && (
+              <p className="text-sm font-semibold text-red-500 sm:col-span-2">
+                Won is locked until the close checklist at the top is done. Missing:{" "}
+                {checklist.filter((i) => !i.done).map((i) => i.label).join(", ")}.
+              </p>
+            )}
+            {stageMoved && (
+              <Field
+                id="nb-stage-note"
+                label={`What happened, and why it moves from ${stageLabel(existing!.stage)} to ${stageLabel(form.stage)}`}
+                wide
+              >
+                <Textarea
+                  id="nb-stage-note"
+                  required
+                  rows={2}
+                  value={form.stageNote}
+                  onChange={set("stageNote")}
+                  placeholder="e.g. Discovery call went well; they asked for a proposal by Friday"
+                />
+              </Field>
+            )}
+            {form.stage === "lost" && (
+              <>
+                <Field id="nb-lostcat" label="Lost reason">
+                  <select
+                    id="nb-lostcat"
+                    value={form.lostCategory}
+                    onChange={set("lostCategory")}
+                    className={select}
+                  >
+                    <option value="">Choose…</option>
+                    {LOST_REASONS.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field id="nb-lost" label="What happened">
+                  <Input
+                    id="nb-lost"
+                    value={form.lostReason}
+                    onChange={set("lostReason")}
+                  />
+                </Field>
+              </>
+            )}
+          </div>
+        </div>
+
         {showChecklist && (
           <CloseChecklistPanel
             dealId={existing!.id}
@@ -492,26 +602,6 @@ export function DealDialog({
           </Section>
 
           <Section title="Deal">
-            <Field id="nb-stage" label="Stage">
-              <select
-                id="nb-stage"
-                value={form.stage}
-                onChange={set("stage")}
-                className={select}
-              >
-                {STAGES.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.label}
-                    {x.probability > 0 && x.probability < 1
-                      ? ` (${Math.round(x.probability * 100)}%)`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-muted-foreground">
-                To move on: {STAGES.find((x) => x.id === form.stage)?.exit}
-              </p>
-            </Field>
             <Field id="nb-owner" label="Owner">
               <select
                 id="nb-owner"
@@ -527,54 +617,6 @@ export function DealDialog({
                 ))}
               </select>
             </Field>
-            {wonBlocked && (
-              <p className="text-sm font-semibold text-red-500 sm:col-span-2">
-                Won is locked until the close checklist at the top is done. Missing:{" "}
-                {checklist.filter((i) => !i.done).map((i) => i.label).join(", ")}.
-              </p>
-            )}
-            {stageMoved && (
-              <Field
-                id="nb-stage-note"
-                label={`What happened, and why it moves from ${stageLabel(existing!.stage)} to ${stageLabel(form.stage)}`}
-                wide
-              >
-                <Textarea
-                  id="nb-stage-note"
-                  required
-                  rows={2}
-                  value={form.stageNote}
-                  onChange={set("stageNote")}
-                  placeholder="e.g. Discovery call went well; they asked for a proposal by Friday"
-                />
-              </Field>
-            )}
-            {form.stage === "lost" && (
-              <>
-                <Field id="nb-lostcat" label="Lost reason">
-                  <select
-                    id="nb-lostcat"
-                    value={form.lostCategory}
-                    onChange={set("lostCategory")}
-                    className={select}
-                  >
-                    <option value="">Choose…</option>
-                    {LOST_REASONS.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field id="nb-lost" label="What happened">
-                  <Input
-                    id="nb-lost"
-                    value={form.lostReason}
-                    onChange={set("lostReason")}
-                  />
-                </Field>
-              </>
-            )}
             <Field id="nb-source" label="Lead source">
               <select
                 id="nb-source"

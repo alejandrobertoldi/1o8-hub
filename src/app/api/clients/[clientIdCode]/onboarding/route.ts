@@ -5,6 +5,7 @@ import { getAuthSession } from "@/lib/auth-db";
 import { db } from "@/lib/db";
 import { aac, clientOnboardingSteps, driveFolders, master, users } from "@/lib/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { clientFolderParentName, resolveClientFolderParent } from "@/lib/onboarding/client-folder-routing";
 import { ONBOARDING_STEPS, PARENT_GROUP_LABELS, isMultiStepParent, getStepsForParent } from "@/lib/onboarding/steps";
 import { withDbTimeout, DbTimeoutError } from "@/lib/db/with-timeout";
 
@@ -45,35 +46,29 @@ async function getOnboarding(
 
   const stepMap = new Map(rows.map((r) => [r.stepKey, r]));
 
-  // Auto-mark "create_client" as completed — if we're fetching onboarding, the client exists
-  if (!stepMap.has("create_client")) {
+  // Auto-mark "create_client" as completed: if we're fetching onboarding, the client exists.
+  // Team assignment pre-creates every step as "pending", so a row can exist and still need this.
+  const createRow = stepMap.get("create_client");
+  if (createRow?.status !== "completed") {
+    const done = { status: "completed", completedAt: new Date(), completedBy: "auto", updatedAt: new Date() };
     await db
       .insert(clientOnboardingSteps)
-      .values({
-        clientIdCode,
-        stepKey: "create_client",
-        status: "completed",
-        completedAt: new Date(),
-        completedBy: "auto",
-      })
-      .onConflictDoNothing();
+      .values({ clientIdCode, stepKey: "create_client", ...done })
+      .onConflictDoUpdate({ target: [clientOnboardingSteps.clientIdCode, clientOnboardingSteps.stepKey], set: done });
     stepMap.set("create_client", {
-      id: "",
+      id: createRow?.id ?? "",
       clientIdCode,
       stepKey: "create_client",
-      status: "completed",
-      completedAt: new Date(),
-      completedBy: "auto",
-      metadata: null,
-      assigneeId: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      metadata: createRow?.metadata ?? null,
+      assigneeId: createRow?.assigneeId ?? null,
+      createdAt: createRow?.createdAt ?? new Date(),
+      ...done,
     });
   }
 
   // Fetch aac data for pre-populating step metadata
   const [client] = await db
-    .select({ rawData: aac.rawData, onboardingDate: aac.onboardingDate, clientType: aac.clientType, asanaProjectGid: aac.asanaProjectGid })
+    .select({ rawData: aac.rawData, onboardingDate: aac.onboardingDate, clientType: aac.clientType, asanaProjectGid: aac.asanaProjectGid, clientStatus: aac.clientStatus })
     .from(aac)
     .where(eq(aac.clientIdCode, clientIdCode))
     .limit(1);
@@ -211,6 +206,15 @@ async function getOnboarding(
     // Inject Drive root folder URL for the drive_folders step (works for legacy completions too)
     if (def.key === "drive_folders" && driveFolderUrl) {
       metadata = { ...metadata, driveFolderUrl };
+    }
+    // …and the Team Drive folder where this client's folder lives (Active / Inactive / New Business).
+    if (def.key === "drive_folders") {
+      const parent = resolveClientFolderParent(client?.clientStatus);
+      metadata = {
+        ...metadata,
+        parentFolderUrl: `https://drive.google.com/drive/folders/${parent}`,
+        parentFolderName: clientFolderParentName(client?.clientStatus),
+      };
     }
 
     // Auto-complete CLR/ALR import steps when master has been populated for this client.

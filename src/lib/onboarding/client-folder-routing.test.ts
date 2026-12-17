@@ -39,3 +39,18 @@ describe("resolveClientFolderParent", () => {
     expect(resolveClientFolderParent("Active")).toBe(ACTIVE_CLIENTS_FOLDER_ID);
   });
 });
+
+import { driveFolderIdFrom } from "./client-folder-routing";
+
+describe("driveFolderIdFrom", () => {
+  it("reads folder links, open?id= links and bare ids", () => {
+    expect(driveFolderIdFrom("https://drive.google.com/drive/folders/1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw?usp=sharing")).toBe("1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw");
+    expect(driveFolderIdFrom("https://drive.google.com/drive/u/0/folders/1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw")).toBe("1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw");
+    expect(driveFolderIdFrom("https://drive.google.com/open?id=1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw")).toBe("1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw");
+    expect(driveFolderIdFrom(" 1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw ")).toBe("1Uvg-UqvVUUHol2RHgv55zdnBpTThd3Qw");
+  });
+  it("rejects anything else", () => {
+    expect(driveFolderIdFrom("https://docs.google.com/document/d/abc/edit")).toBeNull();
+    expect(driveFolderIdFrom("KSS folder")).toBeNull();
+  });
+});

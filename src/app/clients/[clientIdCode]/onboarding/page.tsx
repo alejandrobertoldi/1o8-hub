@@ -1291,6 +1291,26 @@ function StepCard({
       queryClient.invalidateQueries({ queryKey: ["onboarding", clientIdCode] });
     },
   });
+  // Drive folders: link a client folder that was made by hand.
+  const [driveLinkInput, setDriveLinkInput] = useState("");
+  const linkDriveMutation = useMutation({
+    mutationFn: async (folderUrl: string) => {
+      const res = await fetch(`/api/clients/${encodeURIComponent(clientIdCode)}/onboarding/drive_folders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderUrl }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Request failed" }));
+        throw new Error(data.error || `Failed (${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      setDriveLinkInput("");
+      queryClient.invalidateQueries({ queryKey: ["onboarding", clientIdCode] });
+    },
+  });
   const [showLinkProject, setShowLinkProject] = useState(false);
   const [linkProjectInput, setLinkProjectInput] = useState("");
   const linkProjectMutation = useMutation({
@@ -1395,38 +1415,37 @@ function StepCard({
   useEffect(() => {
     setSelectedEmails(savedContacts.map((c) => c.email).filter(Boolean));
   }, [savedContacts.map((c) => c.email).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Build preview HTML client-side (portal URL known; drive/asana links added server-side)
-  const asanaUrl = (() => {
-    const s = allSteps.find((st) => st.key === "setup_asana");
-    return s?.metadata && typeof s.metadata === "object" && "projectUrl" in s.metadata ? String(s.metadata.projectUrl) : undefined;
-  })();
-  const emailPreviewHtml = isEmailStep ? `
-    <html><head><style>body{margin:0;background:#111;font-family:-apple-system,sans-serif;font-size:13px;color:#e0e0e0;line-height:1.6}
-    h2{color:#F8BF1D;font-size:14px;margin:18px 0 8px}a{color:#F8BF1D}ul{padding-left:18px;margin:6px 0}li{margin-bottom:4px}
-    .wrap{max-width:560px;margin:0 auto;padding:16px}.header{background:#565454;padding:14px 18px;border-radius:8px 8px 0 0}
-    .body{background:#1a1a1a;padding:18px;border-radius:0 0 8px 8px}</style></head><body>
-    <div class="wrap"><div class="header"><span style="font-size:18px;color:#F8BF1D;font-weight:600">Welcome to 1o8</span></div>
-    <div class="body">
-      <p>Hi ${clientName || clientIdCode},</p>
-      <p>We are beyond excited to have you on board and can't wait to begin this incredible journey together.</p>
-      <h2>1. Strategic Optimizations</h2>
-      <ul><li><strong>Full SEO Optimization</strong> — titles, bullet points, descriptions</li>
-      <li><strong>Complete Design Overhaul</strong> — Storefront, Brand Story, A+ Content</li>
-      <li><strong>PPC Setup &amp; Optimization</strong> — full-funnel strategy</li>
-      <li><strong>Reporting and Communication</strong> — monthly reports + bi-weekly meetings</li></ul>
-      <h2>2. The 1o8 Portal</h2>
-      <p>Timeline, Sales, Products, SEO, Design, Reports, Finance — all in one place.</p>
-      <p>→ <a href="https://www.marketfoundryhub.com/portal">Access your 1o8 Portal</a></p>
-      ${asanaUrl ? `<p>→ <a href="${asanaUrl}">View your project timeline in Asana</a></p>` : ""}
-      <h2>3. Onboarding Requirements</h2>
-      <ul><li>Product images, videos, and brand logos</li>
-      <li>Login credentials for relevant tools and brand guidelines</li>
-      <li><strong>Brand Registry Access</strong></li></ul>
-      <p>Please add these materials to your <em>Client Resources</em> folder (link included in email) or share them directly.</p>
-      <hr style="border:none;border-top:1px solid #333;margin:16px 0"/>
-      <p style="margin-top:12px">Best regards,<br/>Jake, Aqib and Team</p>
-    </div></div></body></html>
-  ` : "";
+  // Welcome email: the server builds it (team, contacts, Drive folder) — preview == sent email.
+  const existingBookingUrl =
+    step.metadata && typeof step.metadata === "object" && "bookingUrl" in step.metadata
+      ? String(step.metadata.bookingUrl ?? "")
+      : "";
+  const [bookingUrlInput, setBookingUrlInput] = useState(existingBookingUrl);
+  const [bookingUrl, setBookingUrl] = useState(existingBookingUrl);
+  useEffect(() => {
+    const t = setTimeout(() => setBookingUrl(bookingUrlInput.trim()), 500);
+    return () => clearTimeout(t);
+  }, [bookingUrlInput]);
+  const { data: welcome } = useQuery<{ subject: string; html: string; recipients: string[]; replyTo: string | null; hasAccountManager: boolean }>({
+    queryKey: ["welcome-email", clientIdCode, bookingUrl],
+    queryFn: async () => {
+      const qs = bookingUrl ? `?bookingUrl=${encodeURIComponent(bookingUrl)}` : "";
+      const res = await fetch(`/api/clients/${encodeURIComponent(clientIdCode)}/onboarding/send_onboarding_email${qs}`);
+      if (!res.ok) throw new Error("Could not build the email");
+      return res.json();
+    },
+    enabled: isEmailStep,
+  });
+  const emailPreviewHtml = welcome ? `<html><body style="margin:0;padding:12px;background:#F4F4F2">${welcome.html}</body></html>` : "";
+  // Recipients: the client's contacts from its profile, plus any saved on the (archived) contacts step.
+  const emailContacts: { name: string; email: string }[] = [
+    ...savedContacts,
+    ...(welcome?.recipients ?? []).filter((e) => !savedContacts.some((c) => c.email === e)).map((email) => ({ name: "", email })),
+  ];
+  const recipientsKey = (welcome?.recipients ?? []).join(",");
+  useEffect(() => {
+    if (recipientsKey && selectedEmails.length === 0) setSelectedEmails(recipientsKey.split(","));
+  }, [recipientsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // setup_asana is done by hand in Asana (duplicate the template), then linked below.
   const canRun =
@@ -1484,15 +1503,66 @@ function StepCard({
           )}
 
           {/* Drive folders: shortcut to folder structure config admin page */}
-          {step.key === "drive_folders" && (
-            <a
-              href="/admin/drive-folder-config"
-              className="inline-flex items-center gap-1 mt-1.5 text-[11px] text-brand hover:underline"
-              title="Configure the Drive folder tree"
-            >
-              ✎ Edit folder structure
-            </a>
-          )}
+          {step.key === "drive_folders" && (() => {
+            const meta = step.metadata && typeof step.metadata === "object" ? (step.metadata as Record<string, unknown>) : {};
+            const folderUrl = typeof meta.driveFolderUrl === "string" ? meta.driveFolderUrl : null;
+            const parentUrl = typeof meta.parentFolderUrl === "string" ? meta.parentFolderUrl : null;
+            const parentName = typeof meta.parentFolderName === "string" ? meta.parentFolderName : "the clients folder";
+            return (
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {folderUrl && (
+                    <a
+                      href={folderUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-foreground hover:opacity-90"
+                    >
+                      <ExternalLink className="size-3.5" /> Open {clientIdCode}&apos;s Drive folder
+                    </a>
+                  )}
+                  {parentUrl && (
+                    <a
+                      href={parentUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs text-foreground/80 hover:bg-muted"
+                      title="1o8 Team Drive"
+                    >
+                      <ExternalLink className="size-3.5" /> {parentName}
+                    </a>
+                  )}
+                  <a
+                    href="/admin/drive-folder-config"
+                    className="inline-flex items-center gap-1 text-[11px] text-brand hover:underline"
+                    title="Configure the Drive folder tree"
+                  >
+                    ✎ Edit folder structure
+                  </a>
+                </div>
+                {!folderUrl && (
+                  <form
+                    className="flex items-center gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (driveLinkInput.trim()) linkDriveMutation.mutate(driveLinkInput.trim());
+                    }}
+                  >
+                    <input
+                      value={driveLinkInput}
+                      onChange={(e) => setDriveLinkInput(e.target.value)}
+                      placeholder="Folder already exists? Paste its Drive link"
+                      className="h-7 flex-1 rounded-md border bg-background px-2 text-xs"
+                    />
+                    <Button type="submit" size="sm" variant="outline" className="h-7 text-xs" disabled={linkDriveMutation.isPending || !driveLinkInput.trim()}>
+                      {linkDriveMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : "Link"}
+                    </Button>
+                  </form>
+                )}
+                {linkDriveMutation.isError && <p className="text-[11px] text-brand-red">{(linkDriveMutation.error as Error).message}</p>}
+              </div>
+            );
+          })()}
 
           {/* Contact checklist for hub steps */}
           {(step.key === "hub_add_user" || step.key === "hub_assign_role" || step.key === "hub_assign_client") &&
@@ -1625,10 +1695,16 @@ function StepCard({
           {isEmailStep && (
             <div className="mt-3 space-y-3">
               {/* Contact checkboxes */}
-              {savedContacts.length > 0 && (
+              {emailContacts.length === 0 && (
+                <p className="text-xs text-brand-red">No client contact yet: add the contact email in the client profile first.</p>
+              )}
+              {welcome && !welcome.hasAccountManager && (
+                <p className="text-xs text-amber-600">No Account Manager assigned: the email won&apos;t have a name to sign with. Assign the team first.</p>
+              )}
+              {emailContacts.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">Recipients</p>
-                  {savedContacts.map((c) => (
+                  {emailContacts.map((c) => (
                     <label key={c.email} className="flex items-center gap-2 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -1647,6 +1723,15 @@ function StepCard({
                   ))}
                 </div>
               )}
+              <label className="block space-y-1">
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">Discovery Call booking link (optional)</span>
+                <input
+                  value={bookingUrlInput}
+                  onChange={(e) => setBookingUrlInput(e.target.value)}
+                  placeholder="https://calendly.com/…"
+                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+                />
+              </label>
               {/* Preview toggle */}
               <button
                 type="button"
@@ -1659,7 +1744,7 @@ function StepCard({
                 <div className="rounded-lg border overflow-hidden">
                   <iframe
                     srcDoc={emailPreviewHtml}
-                    className="w-full h-72"
+                    className="w-full h-[28rem]"
                     sandbox="allow-same-origin"
                     title="Email preview"
                   />
@@ -1691,8 +1776,8 @@ function StepCard({
                   </Button>
                   <Button
                     size="sm"
-                    onClick={() => mutation.mutate({ emails: selectedEmails })}
-                    disabled={mutation.isPending || selectedEmails.length === 0}
+                    onClick={() => mutation.mutate({ emails: selectedEmails, bookingUrl: bookingUrlInput.trim() })}
+                    disabled={mutation.isPending || selectedEmails.length === 0 || !welcome}
                     className="gap-1.5 h-8"
                   >
                     {mutation.isPending ? (
@@ -1837,19 +1922,7 @@ function StepCard({
                     Open in Asana &rarr;
                   </a>
                 )}
-              {step.metadata &&
-                typeof step.metadata === "object" &&
-                "driveFolderUrl" in step.metadata &&
-                step.metadata.driveFolderUrl && (
-                  <a
-                    href={String(step.metadata.driveFolderUrl)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[10px] text-[var(--brand)] hover:underline mt-1"
-                  >
-                    Open in Drive &rarr;
-                  </a>
-                )}
+              {/* drive_folders shows its own "Open … Drive folder" button above. */}
             </>
           )}
 

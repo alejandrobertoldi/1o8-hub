@@ -101,7 +101,7 @@ export const ONBOARDING_STEPS: OnboardingStepDef[] = [
   {
     key: "send_onboarding_email",
     label: "Send Onboarding Email",
-    description: "Send the welcome email to the client with portal info, strategy overview, and onboarding requirements.",
+    description: "Within 24h of signing, the Account Manager sends the welcome email: Discovery Call booking, access checklist, the 15-day timeline and the dedicated team (SOP Phase 2).",
     order: 7,
     parent: "send_onboarding_email",
   },
