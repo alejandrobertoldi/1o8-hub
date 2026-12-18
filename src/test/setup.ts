@@ -16,3 +16,5 @@ vi.mock("next/font/google", () => {
   // `has` too: vitest checks the export exists before reading it.
   return new Proxy({}, { get: (_t, key) => (key === "then" ? undefined : font), has: () => true });
 });
+// Same for the fonts the project ships (next/font/local, src/fonts).
+vi.mock("next/font/local", () => ({ default: () => ({ className: "", style: {}, variable: "" }) }));

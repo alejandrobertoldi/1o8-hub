@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Oswald } from "next/font/google";
+import localFont from "next/font/local";
 
 // Narrow, tall glyphs read like a departures board (SIL OFL — free for commercial use).
-const flipFont = Oswald({ subsets: ["latin"], weight: ["600"], display: "swap" });
+const flipFont = localFont({ src: "../../fonts/oswald-latin-600-normal.woff2", weight: "600", display: "swap" });
 
 /** One split-flap tile: dark card, light glyph, a hairline "fold" across the middle (airport departures-board look). */
 // "half" tiles stack two-high beside the big ones: 2 × 22px + 4px gap = the 48px (h-12) of a big tile.

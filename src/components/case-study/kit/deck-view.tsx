@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
-import { Outfit } from "next/font/google";
+import localFont from "next/font/local";
 import "./deck.css";
 import { DeckContext, formatPeriod, type SlideComponent } from "./primitives";
 import { HL_RENDERERS } from "./slides-hl";
@@ -12,7 +12,7 @@ import { effective, deriveMetrics } from "@/lib/case-study/kit/metrics";
 import { usdExact } from "@/lib/case-study/kit/display";
 import { deckSections, type SlideType } from "@/lib/case-study/kit/slides";
 
-const outfit = Outfit({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800", "900"] });
+const outfit = localFont({ src: "../../../fonts/outfit-latin-wght-normal.woff2", weight: "100 900" });
 
 export const RENDERERS: Record<SlideType, SlideComponent> = {
   ...HL_RENDERERS,

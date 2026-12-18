@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, within } from "@testing-library/react";
-vi.mock("next/font/google", () => ({ Outfit: () => ({ className: "outfit" }) }));
+vi.mock("next/font/local", () => ({ default: () => ({ className: "outfit" }) }));
 import { DeckView } from "./deck-view";
 import { SlideStrip } from "./slide-strip";
 import { slidesFor, defaultSectionContent, EMPTY_DESIGN_IMAGES } from "@/lib/case-study/kit/slides";

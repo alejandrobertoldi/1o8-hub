@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import localFont from "next/font/local";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { SessionProvider } from "@/components/providers/session-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
@@ -8,21 +10,17 @@ import { LayoutRouter } from "@/components/layout/layout-router";
 import { Toaster } from "@/components/ui/sonner";
 import { VersionBadge } from "@/components/layout/version-badge";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+// Fonts ship with the project (src/fonts, the geist package) instead of being
+// downloaded from Google Fonts at build time, which made Vercel builds fail.
+const geistSans = GeistSans;
+const geistMono = GeistMono;
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-// 1o8 brand typeface (docs/brand/1O8-BRAND.md): Inter 400/700/800.
-const inter = Inter({
+// 1o8 brand typeface (docs/brand/1O8-BRAND.md): Inter, variable weight (latin).
+const inter = localFont({
+  src: "../fonts/inter-latin-wght-normal.woff2",
   variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "100 900",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
