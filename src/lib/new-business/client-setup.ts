@@ -58,7 +58,7 @@ const SERVICE_MAP: Record<string, string[]> = {
   "Web Design": ["Website Design"],
   "Web Dev": ["Website"],
   Creative: ["Photo/Video"],
-  "Creative Photo": ["Photography"],
+  "Creative Photo": ["Photo/Video"],
   Branding: ["Brand"],
   Content: ["Blogs"],
   Strategy: ["Strategy"],

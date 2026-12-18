@@ -99,13 +99,13 @@ export const SOW_TONE_CLASSES: Record<SowStatus["tone"], string> = {
 export function clientServices(raw: Record<string, unknown>): string[] {
   const out = new Set<string>();
   for (const [k, v] of Object.entries(raw)) if (k.startsWith("Service: ") && String(v ?? "").trim()) out.add(k.slice(9));
-  return [...out].sort();
+  return [...out].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
 }
 
-/** Every service column of the AAC sheet, for the editor. */
+/** Every service column of the AAC sheet, for the editor (alphabetical). */
 export const AAC_SERVICES = [
-  "SEO", "Google", "Meta", "Instacart", "LinkedIn", "Other", "Strategy", "Paid Media", "Blogs", "Organic Social",
-  "Website Design", "Email", "Audit", "Dashboard", "Photo/Video", "Photography", "Website", "Impact Tag", "Website Maintenance",
-  "Brand Strategy", "Brand", "Email Marketing", "Email Setup", "CRO", "Affiliate", "Amazon (1O8)",
-  "Influencer Marketing", "BwP", "Flex Bank of Hours", "Consulting",
+  "Affiliate", "Amazon (1O8)", "Audit", "Blogs", "Brand", "Brand Strategy", "BwP", "Consulting", "CRO",
+  "Dashboard", "Email", "Email Marketing", "Email Setup", "Flex Bank of Hours", "Google", "Impact Tag",
+  "Influencer Marketing", "Instacart", "LinkedIn", "Meta", "Organic Social", "Other", "Paid Media",
+  "Photo/Video", "SEO", "Strategy", "Website", "Website Design", "Website Maintenance",
 ] as const;
