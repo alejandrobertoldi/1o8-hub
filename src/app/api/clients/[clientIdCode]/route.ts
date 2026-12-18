@@ -10,6 +10,7 @@ import { sql, eq, and, ne, isNull } from "drizzle-orm";
 import { BASELINE_STEP_KEYS, ONBOARDING_STEPS } from "@/lib/onboarding/steps";
 import { STEP_TO_ASANA_TASK, findAsanaTaskInProject, updateAsanaTaskAssignee, createAsanaOrgProbe } from "@/lib/onboarding/create-asana-project";
 import { resolveAssigneeForProject } from "@/lib/onboarding/resolve-assignee";
+import { syncProfileMarkToStep } from "@/lib/onboarding/profile-step-sync";
 import { updateAacFieldInBigQuery, isValidAacColumnName, InvalidAacColumnError } from "@/lib/bigquery";
 import { invalidateClientsCache } from "@/lib/clients-cache";
 import { driveClient } from "@/lib/drive-client";
@@ -282,6 +283,9 @@ export async function PUT(
   // Name / status / team all live in this payload and all render on the client
   // cards, so the cached /api/clients list is stale the moment this lands.
   invalidateClientsCache();
+
+  // N/A / done on an Operations item of the profile skips / completes its onboarding step.
+  await syncProfileMarkToStep(clientIdCode, field, value, session.user?.email ?? session.user?.name ?? "unknown");
 
   // Sync to BigQuery
   let bqStatus: "success" | "error" = "success";

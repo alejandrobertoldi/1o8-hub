@@ -23,6 +23,7 @@ import {
 } from "@/lib/onboarding/create-asana-project";
 import { resolveAssigneeForProject } from "@/lib/onboarding/resolve-assignee";
 import { isIsoDate } from "@/lib/onboarding/schedule";
+import { clearProfileNaForStep } from "@/lib/onboarding/profile-step-sync";
 import { contractFolderFiles } from "@/lib/onboarding/access-checklist-server";
 
 // Keys that have their own dedicated route (automated steps)
@@ -142,6 +143,7 @@ export async function POST(
       await syncGanttOnStepComplete(clientIdCode, stepKey);
       syncAsanaCompletion(clientIdCode, stepKey, true);
     } else if (body.unskip === true) {
+      await clearProfileNaForStep(clientIdCode, stepKey);
       syncAsanaCompletion(clientIdCode, stepKey, false);
     }
     return NextResponse.json({ success: true, status });

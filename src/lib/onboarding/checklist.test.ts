@@ -39,6 +39,10 @@ describe("buildClientChecklist", () => {
       expect(k).toContain(kept);
     }
   });
+  it("a skipped onboarding step shows as N/A on the profile", () => {
+    const c = buildClientChecklist(base({ completedSteps: new Set(["send_onboarding_email"]), skippedSteps: new Set(["send_onboarding_email"]) }));
+    expect(item(c, "ops_welcome_email")?.state).toBe("na");
+  });
   it("Email Setup still asks for Klaviyo", () => {
     const k = keys(buildClientChecklist(base({ rawData: { "Service: Email Setup": "x" } })));
     expect(k).toContain("conn_klaviyo");

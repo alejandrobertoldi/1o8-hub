@@ -55,7 +55,7 @@ export async function loadClientChecklists(codes?: string[]): Promise<Map<string
       .from(clientBrandGuidelines)
       .where(and(...only(clientBrandGuidelines.clientIdCode))),
     db
-      .select({ clientIdCode: clientOnboardingSteps.clientIdCode, stepKey: clientOnboardingSteps.stepKey })
+      .select({ clientIdCode: clientOnboardingSteps.clientIdCode, stepKey: clientOnboardingSteps.stepKey, status: clientOnboardingSteps.status })
       .from(clientOnboardingSteps)
       .where(and(inArray(clientOnboardingSteps.status, [...DONE_STATUSES]), ...only(clientOnboardingSteps.clientIdCode))),
     db
@@ -69,6 +69,12 @@ export async function loadClientChecklists(codes?: string[]): Promise<Map<string
   const voiceBy = new Map(voices.map((v) => [v.clientIdCode, v]));
   const guideBy = new Map(guides.map((g) => [g.clientIdCode, g]));
   const stepsBy = new Map<string, Set<string>>();
+  // Skipped steps show as N/A on the profile (the Operations items).
+  const skippedBy = new Map<string, Set<string>>();
+  for (const s of steps) {
+    if (s.status !== "skipped") continue;
+    skippedBy.set(s.clientIdCode, (skippedBy.get(s.clientIdCode) ?? new Set<string>()).add(s.stepKey));
+  }
   for (const s of steps) {
     const set = stepsBy.get(s.clientIdCode) ?? new Set<string>();
     set.add(s.stepKey);
@@ -101,6 +107,7 @@ export async function loadClientChecklists(codes?: string[]): Promise<Map<string
         googleAdsReporting: googleAds.has(c.clientIdCode.toUpperCase()),
         driveFoldersCreated: withFolders.has(c.clientIdCode),
         completedSteps: stepsBy.get(c.clientIdCode) ?? new Set(),
+        skippedSteps: skippedBy.get(c.clientIdCode) ?? new Set(),
       }),
     );
   }

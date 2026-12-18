@@ -110,6 +110,8 @@ export type ChecklistInput = {
   driveFoldersCreated: boolean;
   /** client_onboarding_steps rows marked completed (setup_timeline, send_onboarding_email…). */
   completedSteps: ReadonlySet<string>;
+  /** Steps skipped on the onboarding page: their profile items show as N/A. */
+  skippedSteps?: ReadonlySet<string>;
 };
 
 /** Google shows customer IDs as 123-456-7890; anything that isn't 10 digits is kept as typed. */
@@ -161,7 +163,8 @@ export function buildClientChecklist(input: ChecklistInput): ClientChecklist {
   const sowRef = sowUrl ? { reference: { label: "SOW / quote", url: sowUrl } } : {};
   const gl = input.guidelines;
 
-  type Def = Omit<ChecklistItem, "state"> & { done: boolean; applies?: boolean };
+  /** `step`: the onboarding step this item mirrors (skipped there = N/A here). */
+  type Def = Omit<ChecklistItem, "state"> & { done: boolean; applies?: boolean; step?: string };
   const sections: { key: string; label: string; defs: Def[] }[] = [
     {
       key: "basics",
@@ -281,9 +284,9 @@ export function buildClientChecklist(input: ChecklistInput): ClientChecklist {
       key: "operations",
       label: "Operations",
       defs: [
-        { key: "ops_asana", label: "Asana project", href: ONBOARDING, done: has(input.asanaProjectGid) || input.completedSteps.has("setup_asana") },
-        { key: "ops_drive", label: "Drive folders", href: ONBOARDING, done: input.driveFoldersCreated || input.completedSteps.has("drive_folders") },
-        { key: "ops_welcome_email", label: "Welcome email sent", href: ONBOARDING, done: input.completedSteps.has("send_onboarding_email"), manual: true },
+        { key: "ops_asana", label: "Asana project", href: ONBOARDING, done: has(input.asanaProjectGid) || input.completedSteps.has("setup_asana"), step: "setup_asana" },
+        { key: "ops_drive", label: "Drive folders", href: ONBOARDING, done: input.driveFoldersCreated || input.completedSteps.has("drive_folders"), step: "drive_folders" },
+        { key: "ops_welcome_email", label: "Welcome email sent", href: ONBOARDING, done: input.completedSteps.has("send_onboarding_email"), manual: true, step: "send_onboarding_email" },
       ],
     },
   ];
@@ -294,7 +297,8 @@ export function buildClientChecklist(input: ChecklistInput): ClientChecklist {
         .filter((d) => d.applies !== false)
         .map((d) => {
           const mark = s(checkField(d.key)).toLowerCase();
-          const state: ItemState = mark === "na" ? "na" : d.done || (d.manual && mark === "done") ? "done" : "missing";
+          const skipped = !!d.step && !!input.skippedSteps?.has(d.step);
+          const state: ItemState = mark === "na" || skipped ? "na" : d.done || (d.manual && mark === "done") ? "done" : "missing";
           return { key: d.key, label: d.label, href: d.href, manual: d.manual, service: d.service, field: d.field, reference: d.reference, state };
         });
       const counted = items.filter((i) => i.state !== "na");
