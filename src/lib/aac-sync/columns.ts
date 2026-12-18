@@ -10,8 +10,13 @@
  * MarketFoundry key the hub UI edits (COLUMN_ALIASES).
  */
 
-/** First header of the services block and how many columns it spans (AB..BE today). */
+/**
+ * First header of the services block, and the header right after it. The block
+ * runs up to "BrandURL", so a service column added inside it (e.g. "Photography")
+ * is read as a service; SERVICE_COUNT is the fallback when "BrandURL" is missing.
+ */
 export const SERVICE_FIRST = "SEO";
+export const SERVICE_AFTER = "BrandURL";
 export const SERVICE_COUNT = 30;
 
 /** Sheet header → MarketFoundry key the hub reads and edits. */
@@ -79,13 +84,15 @@ export function parseSheet(grid: string[][]): ParsedSheet {
   if (headerIdx < 0) throw new Error('AAC sheet: header row ("ClientStatus") not found');
   const raw = grid[headerIdx].map((h) => clean(h ?? ""));
   const svcStart = raw.indexOf(SERVICE_FIRST);
+  const after = svcStart >= 0 ? raw.indexOf(SERVICE_AFTER, svcStart) : -1;
+  const svcEnd = after > svcStart ? after : svcStart + SERVICE_COUNT;
   const seenService = new Map<string, number>();
 
   const columns: SheetColumn[] = [];
   raw.forEach((header, index) => {
     if (!header) return;
     let base = header;
-    if (svcStart >= 0 && index >= svcStart && index < svcStart + SERVICE_COUNT) {
+    if (svcStart >= 0 && index >= svcStart && index < svcEnd) {
       const n = (seenService.get(header) ?? 0) + 1;
       seenService.set(header, n);
       base = n === 1 ? `Service: ${header}` : `Service: ${header} (${n})`;

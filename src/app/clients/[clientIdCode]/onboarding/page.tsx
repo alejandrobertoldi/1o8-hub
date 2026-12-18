@@ -2203,9 +2203,10 @@ function AssignTeamInline({
     },
   });
 
-  const allAssigned = TEAM_ROLE_KEYS.slice(0, 2).every((r) => String(rawData[r.key] ?? "").trim());
+  // Only the Account Manager is required (the other roles depend on the scope).
+  const allAssigned = Boolean(String(rawData.AccountManager_MF ?? "").trim());
 
-  // Auto-complete when required roles are filled
+  // Auto-complete when the required role is filled
   useEffect(() => {
     if (allAssigned && step.status !== "completed") {
       completeMutation.mutate();

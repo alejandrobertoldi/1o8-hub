@@ -105,7 +105,7 @@ export function clientServices(raw: Record<string, unknown>): string[] {
 /** Every service column of the AAC sheet, for the editor. */
 export const AAC_SERVICES = [
   "SEO", "Google", "Meta", "Instacart", "LinkedIn", "Other", "Strategy", "Paid Media", "Blogs", "Organic Social",
-  "Website Design", "Email", "Audit", "Dashboard", "Photo/Video", "Website", "Impact Tag", "Website Maintenance",
+  "Website Design", "Email", "Audit", "Dashboard", "Photo/Video", "Photography", "Website", "Impact Tag", "Website Maintenance",
   "Brand Strategy", "Brand", "Email Marketing", "Email Setup", "CRO", "Affiliate", "Amazon (1O8)",
   "Influencer Marketing", "BwP", "Flex Bank of Hours", "Consulting",
 ] as const;

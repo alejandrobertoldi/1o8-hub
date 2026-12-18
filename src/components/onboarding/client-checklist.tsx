@@ -19,7 +19,8 @@ export const checklistKey = (code: string) => ["client-checklist", code] as cons
  * Onboarding = the client profile is complete. "Fill" opens a small popup:
  * plain fields are filled right there, the rest link to where they live in the
  * profile; hand-checked items (accesses, welcome email) are marked done there,
- * and anything can be set to N/A for this client.
+ * and anything can be set to N/A for this client: per row, or every missing
+ * item of a block at once (a one-off project, like a photo shoot, skips most).
  */
 export function ClientChecklistPanel({ clientIdCode }: { clientIdCode: string }) {
   const qc = useQueryClient();
@@ -53,6 +54,30 @@ export function ClientChecklistPanel({ clientIdCode }: { clientIdCode: string })
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save"),
   });
+
+  // "Rest N/A": marks every missing item of a block, one field at a time (the PUT takes one).
+  const [bulkSection, setBulkSection] = useState<string | null>(null);
+  const markRestNa = async (sectionKey: string, items: ChecklistItem[]) => {
+    setBulkSection(sectionKey);
+    try {
+      for (const item of items) {
+        const res = await fetch(`/api/clients/${encodeURIComponent(clientIdCode)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ field: checkField(item.key), value: "na" }),
+        });
+        if (!res.ok) throw new Error(`Could not mark "${item.label}" N/A`);
+      }
+      toast.success(`${items.length} item${items.length === 1 ? "" : "s"} marked N/A`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save");
+    } finally {
+      setBulkSection(null);
+      qc.invalidateQueries({ queryKey: checklistKey(clientIdCode) });
+      qc.invalidateQueries({ queryKey: ["onboarding-checklists"] });
+      qc.invalidateQueries({ queryKey: ["client-detail", clientIdCode] });
+    }
+  };
 
   if (isLoading) {
     return (
@@ -102,10 +127,23 @@ export function ClientChecklistPanel({ clientIdCode }: { clientIdCode: string })
           const items = hideDone ? sec.items.filter((i) => i.state === "missing") : sec.items;
           if (!items.length) return null;
           const complete = sec.total > 0 && sec.done === sec.total;
+          const missing = sec.items.filter((i) => i.state === "missing");
           return (
             <div key={sec.key} className="rounded-xl border bg-card">
-              <div className="flex items-center justify-between border-b px-4 py-2.5">
-                <h3 className="text-sm font-semibold">{sec.label}</h3>
+              <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+                <h3 className="min-w-0 flex-1 text-sm font-semibold">{sec.label}</h3>
+                {canEdit && missing.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={bulkSection !== null}
+                    onClick={() => markRestNa(sec.key, missing)}
+                    title="Mark every missing item in this block as not applicable for this client"
+                    className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                  >
+                    {bulkSection === sec.key && <Loader2 className="size-3 animate-spin" />}
+                    Rest N/A
+                  </button>
+                )}
                 <span className={cn("text-[11px] font-bold tabular-nums", complete ? "text-emerald-500" : "text-muted-foreground")}>
                   {sec.done}/{sec.total}
                 </span>
@@ -155,6 +193,17 @@ function ChecklistRow({
       </span>
       {item.service && <span className="shrink-0 rounded-full border px-1.5 text-[10px] text-muted-foreground">{item.service}</span>}
       {busy && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
+      {canEdit && item.state === "missing" && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onMark("na")}
+          title="Not applicable for this client"
+          className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          N/A
+        </button>
+      )}
       {canEdit && item.state === "missing" && <FillPopover item={item} href={href} onMark={onMark} onFill={onFill} />}
       {canEdit && item.state === "na" && (
         <button type="button" disabled={busy} onClick={() => onMark("")} className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground">
