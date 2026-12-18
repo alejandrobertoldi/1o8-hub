@@ -43,9 +43,10 @@ export async function ensureAccessChecklist(clientIdCode: string): Promise<{ doc
   const existing = (listed.files ?? []).find((f) => isAccessChecklistName(f.name));
   if (existing) return { docId: existing.id, url: docUrl(existing.id), name: existing.name, created: false };
 
-  const [client] = await db.select({ name: aac.clientName }).from(aac).where(eq(aac.clientIdCode, clientIdCode)).limit(1);
+  const [client] = await db.select({ name: aac.clientName, rawData: aac.rawData }).from(aac).where(eq(aac.clientIdCode, clientIdCode)).limit(1);
   const clientName = client?.name || clientIdCode;
-  const doc = await driveClient.createGoogleDocFromHtml(accessChecklistTitle(clientName), folderId, buildAccessChecklistDocHtml(clientName));
+  const rawData = (client?.rawData ?? {}) as Record<string, unknown>;
+  const doc = await driveClient.createGoogleDocFromHtml(accessChecklistTitle(clientName), folderId, buildAccessChecklistDocHtml(clientName, rawData));
   return { docId: doc.id, url: docUrl(doc.id), name: doc.name, created: true };
 }
 

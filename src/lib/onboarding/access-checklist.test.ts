@@ -23,3 +23,20 @@ describe("access checklist doc", () => {
     expect(buildWelcomeEmail({ ...base, accessChecklistUrl: "https://docs.google.com/document/d/x/edit" }).html).toContain("your Access Checklist doc");
   });
 });
+
+describe("access checklist by service", () => {
+  it("a photo / video client isn't asked for ad, analytics or Shopify access", () => {
+    const html = buildAccessChecklistDocHtml("Shoot Co", { "Service: Photo/Video": "x" });
+    for (const gone of ["Google Analytics", "Google Ads", "Meta Business Manager", "Shopify", "GUIDES + SUPPORT", "PAID MEDIA"]) expect(html).not.toContain(gone);
+    for (const kept of ["BRAND ASSETS", "CREATIVE ASSETS", "Full product catalog"]) expect(html).toContain(kept);
+  });
+  it("asks for everything while no service is checked", () => {
+    const html = buildAccessChecklistDocHtml("New Co");
+    for (const k of ["Google Analytics", "Google Ads", "Shopify", "GUIDES + SUPPORT"]) expect(html).toContain(k);
+  });
+  it("the welcome email follows the same services", () => {
+    const { html } = buildWelcomeEmail({ clientName: "Mail Co", team: [], rawData: { "Service: Email Setup": "x" } });
+    expect(html).toContain("Email lists");
+    expect(html).not.toContain("Google Ads");
+  });
+});

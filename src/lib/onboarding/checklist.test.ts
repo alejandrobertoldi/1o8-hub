@@ -29,6 +29,22 @@ describe("serviceNeeds", () => {
 });
 
 describe("buildClientChecklist", () => {
+  it("a photo / video only client skips KPIs, connections, brand voice and the strategist", () => {
+    const c = buildClientChecklist(base({ rawData: { "Service: Photo/Video": "x" } }));
+    const k = keys(c);
+    for (const gone of ["kpi_defined", "kpi_targets", "conn_ga4", "access_ga4", "conn_shopify", "conn_klaviyo", "conn_meta", "bv_value_prop", "bv_competitors", "team_strategist", "social_instagram"]) {
+      expect(k).not.toContain(gone);
+    }
+    for (const kept of ["status", "services", "team_am", "team_pm", "team_creative", "contact_main", "bg_logo", "ops_drive"]) {
+      expect(k).toContain(kept);
+    }
+  });
+  it("Email Setup still asks for Klaviyo", () => {
+    const k = keys(buildClientChecklist(base({ rawData: { "Service: Email Setup": "x" } })));
+    expect(k).toContain("conn_klaviyo");
+    expect(k).toContain("access_klaviyo");
+    expect(k).not.toContain("kpi_defined");
+  });
   it("only asks for what the client's services need", () => {
     const c = buildClientChecklist(base({ rawData: { "Service: Email": "Email" } }));
     expect(keys(c)).toContain("conn_klaviyo");
@@ -37,8 +53,9 @@ describe("buildClientChecklist", () => {
     expect(keys(c)).not.toContain("conn_google_ads");
     expect(keys(c)).not.toContain("bv_keywords");
     expect(keys(c)).not.toContain("social_instagram");
-    // Always needed, whatever the services.
-    expect(keys(c)).toEqual(expect.arrayContaining(["conn_ga4", "bv_value_prop", "bg_logo", "kpi_defined", "ops_asana"]));
+    // Email writes copy and is measured on KPIs, but isn't measured in GA4.
+    expect(keys(c)).toEqual(expect.arrayContaining(["bv_value_prop", "bg_logo", "kpi_defined", "ops_asana"]));
+    expect(keys(c)).not.toContain("conn_ga4");
   });
 
   it("reads completion from the profile itself", () => {

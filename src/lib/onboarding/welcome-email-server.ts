@@ -56,6 +56,7 @@ export async function loadWelcomeEmail(clientIdCode: string, bookingUrl?: string
     bookingUrl: bookingUrl?.trim() || null,
     driveFolderUrl: folder?.driveFolderId ? `https://drive.google.com/drive/folders/${folder.driveFolderId}` : null,
     accessChecklistUrl: checklistShared && typeof checklist.url === "string" ? checklist.url : null,
+    rawData: raw,
   });
   return { ...email, replyTo: accountManager?.email ?? null, recipients, hasAccountManager: !!accountManager };
 }

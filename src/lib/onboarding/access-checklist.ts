@@ -4,7 +4,7 @@
 // checklists the team sends (Purpose, sections, Guides + support). Pure.
 // ═══════════════════════════════════════════════════════════════
 
-import { ACCESS_CHECKLIST, ACCESS_GUIDES } from "./welcome-email";
+import { accessChecklistFor } from "./welcome-email";
 
 export const accessChecklistTitle = (clientName: string) => `1O8 Access Checklist - ${clientName}`;
 
@@ -13,17 +13,19 @@ export const isAccessChecklistName = (name: string) => /access\s*check\s*list/i.
 
 const esc = (s: string) => s.replace(/&(?!amp;)/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function buildAccessChecklistDocHtml(clientName: string): string {
-  const sections = ACCESS_CHECKLIST.map(
+/** `rawData` is the client's AAC row: only what its services need is asked for. */
+export function buildAccessChecklistDocHtml(clientName: string, rawData?: Record<string, unknown>): string {
+  const checklist = accessChecklistFor(rawData);
+  const sections = checklist.sections.map(
     (g) => `<h2>${esc(g.section.toUpperCase())}</h2><ul>${g.items.map((i) => `<li>${i}</li>`).join("")}</ul>`,
   ).join("");
-  const guides = ACCESS_GUIDES.map((g) => `<li><a href="${g.url}">${esc(g.label)}</a></li>`).join("");
+  const guides = checklist.guides.map((g) => `<li><a href="${g.url}">${esc(g.label)}</a></li>`).join("");
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(accessChecklistTitle(clientName))}</title></head><body>
 <h1>${esc(accessChecklistTitle(clientName))}</h1>
 <h2>PURPOSE</h2>
 <p>The purpose of this checklist is to gather all necessary information, access and assets needed in order for 1o8 to perform digital marketing services for ${esc(clientName)}. Please review this list and provide access or directions where applicable.</p>
 ${sections}
-<h2>GUIDES + SUPPORT</h2><ul>${guides}</ul>
+${guides ? `<h2>GUIDES + SUPPORT</h2><ul>${guides}</ul>` : ""}
 <h2>DETAILS + INSTRUCTIONS</h2>
 <p>If you run into issues or confusion regarding any of the above, please reach out to your point of contact, who will help with instructions, directions or a meeting to resolve it.</p>
 </body></html>`;

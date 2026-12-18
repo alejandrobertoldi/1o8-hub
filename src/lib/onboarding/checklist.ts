@@ -19,7 +19,13 @@ import { parseClientKpis, MAIN_KPIS_FIELD } from "@/lib/clients/kpis";
 export const CHECK_FIELD_PREFIX = "Onboarding: ";
 export const checkField = (key: string) => `${CHECK_FIELD_PREFIX}${key}`;
 
-/** AAC service names → what they need from the profile. */
+/**
+ * What each part of the profile needs: an item applies when the client has at
+ * least one of these AAC services. Anything not listed here (basics, contract,
+ * AM/PM, contacts, brand guidelines, operations) applies to every client.
+ * Audit, Consulting, Impact Tag, BwP, Flex Bank of Hours and Other ask for
+ * nothing extra, so a photo shoot only needs the basics + brand guidelines.
+ */
 const SERVICE_NEEDS = {
   email: ["Email", "Email Marketing", "Email Setup"],
   meta: ["Meta", "Paid Media"],
@@ -27,6 +33,28 @@ const SERVICE_NEEDS = {
   web: ["Website", "Website Design", "Website Maintenance", "CRO"],
   seo: ["SEO", "Blogs"],
   social: ["Organic Social", "Influencer Marketing"],
+  /** Executive Strategist: strategy and performance work. */
+  strategist: [
+    "Strategy", "Brand Strategy", "Paid Media", "Google", "Meta", "SEO", "Email", "Email Marketing", "CRO",
+    "Amazon (1O8)", "Instacart", "LinkedIn", "Affiliate",
+  ],
+  /** Creative Manager: anything that produces creative. */
+  creative: ["Photo/Video", "Brand", "Brand Strategy", "Website Design", "Organic Social", "Paid Media", "Meta"],
+  /** Brand Voice basics: services that write copy for the brand. */
+  brandVoice: [
+    "SEO", "Blogs", "Email", "Email Marketing", "Organic Social", "Paid Media", "Meta", "Google", "LinkedIn",
+    "Website", "Website Design", "Brand", "Brand Strategy", "Influencer Marketing",
+  ],
+  /** KPIs and targets: performance services. */
+  kpis: [
+    "Paid Media", "Google", "Meta", "SEO", "Blogs", "Email", "Email Marketing", "CRO", "Amazon (1O8)", "Instacart",
+    "LinkedIn", "Affiliate", "Dashboard", "Strategy",
+  ],
+  /** GA4 property + access: services measured on the site. */
+  ga4: [
+    "Paid Media", "Google", "Meta", "SEO", "Blogs", "CRO", "Website", "Website Design", "Website Maintenance",
+    "Dashboard", "Strategy",
+  ],
 } as const;
 export type ServiceNeed = keyof typeof SERVICE_NEEDS;
 
@@ -47,6 +75,11 @@ export function serviceNeeds(raw: Record<string, unknown>): Record<ServiceNeed, 
     web: need("web"),
     seo: need("seo"),
     social: need("social"),
+    strategist: need("strategist"),
+    creative: need("creative"),
+    brandVoice: need("brandVoice"),
+    kpis: need("kpis"),
+    ga4: need("ga4"),
   };
 }
 
@@ -156,10 +189,10 @@ export function buildClientChecklist(input: ChecklistInput): ClientChecklist {
       key: "team",
       label: "Team",
       defs: [
-        { key: "team_strategist", label: "Executive Strategist", href: OVERVIEW, done: has(s("ExecutiveStrategist_MF")) },
+        { key: "team_strategist", label: "Executive Strategist", href: OVERVIEW, done: has(s("ExecutiveStrategist_MF")), applies: needs.strategist },
         { key: "team_am", label: "Account Manager", href: OVERVIEW, done: has(s("AccountManager_MF")) },
         { key: "team_pm", label: "Project Manager", href: OVERVIEW, done: has(s("ProjectManager_MF")) },
-        { key: "team_creative", label: "Creative Manager", href: OVERVIEW, done: has(s("DesignManager_MF")) },
+        { key: "team_creative", label: "Creative Manager", href: OVERVIEW, done: has(s("DesignManager_MF")), applies: needs.creative },
         { key: "team_email", label: "Email Manager", href: OVERVIEW, done: has(s("EmailManager_1o8")), applies: needs.email, service: "Email" },
         { key: "team_web", label: "Web Manager", href: OVERVIEW, done: has(s("WebManager_1o8")), applies: needs.web, service: "Website" },
         { key: "team_seo", label: "SEO Manager", href: OVERVIEW, done: has(s("SEOManager_MF")), applies: needs.seo, service: "SEO" },
@@ -179,12 +212,12 @@ export function buildClientChecklist(input: ChecklistInput): ClientChecklist {
       key: "brand_voice",
       label: "Brand Voice",
       defs: [
-        { key: "bv_value_prop", label: "What the brand does", href: VOICE, done: has(bv?.valueProp) },
-        { key: "bv_audience", label: "Audience", href: VOICE, done: !!bv && Object.values(bv.audience ?? {}).some(has) },
-        { key: "bv_tone", label: "Tone & personality", href: VOICE, done: has(bv?.tone) || has(bv?.personality) },
-        { key: "bv_examples", label: "Off-brand vs. on-brand example", href: VOICE, done: !!bv?.voiceExamples.some((e) => has(e.offBrand) && has(e.onBrand)) },
-        { key: "bv_words", label: "Words we use / never use", href: VOICE, done: has(bv?.signaturePhrases) || has(bv?.bannedPhrases) },
-        { key: "bv_competitors", label: "Competitors", href: VOICE, done: !!bv?.competitors.some((c) => has(c.name)) },
+        { key: "bv_value_prop", label: "What the brand does", href: VOICE, done: has(bv?.valueProp), applies: needs.brandVoice },
+        { key: "bv_audience", label: "Audience", href: VOICE, done: !!bv && Object.values(bv.audience ?? {}).some(has), applies: needs.brandVoice },
+        { key: "bv_tone", label: "Tone & personality", href: VOICE, done: has(bv?.tone) || has(bv?.personality), applies: needs.brandVoice },
+        { key: "bv_examples", label: "Off-brand vs. on-brand example", href: VOICE, done: !!bv?.voiceExamples.some((e) => has(e.offBrand) && has(e.onBrand)), applies: needs.brandVoice },
+        { key: "bv_words", label: "Words we use / never use", href: VOICE, done: has(bv?.signaturePhrases) || has(bv?.bannedPhrases), applies: needs.brandVoice },
+        { key: "bv_competitors", label: "Competitors", href: VOICE, done: !!bv?.competitors.some((c) => has(c.name)), applies: needs.brandVoice },
         { key: "bv_blog", label: "Blog / site URL", href: VOICE, done: has(bv?.blogUrl), applies: needs.seo, service: "SEO" },
         { key: "bv_reference_posts", label: "Reference posts", href: VOICE, done: has(bv?.referencePosts), applies: needs.seo, service: "SEO" },
         { key: "bv_keywords", label: "Pillar keywords", href: VOICE, done: has(bv?.keywords), applies: needs.seo, service: "SEO" },
@@ -220,8 +253,8 @@ export function buildClientChecklist(input: ChecklistInput): ClientChecklist {
       defs: (() => {
         const kpis = parseClientKpis(s(MAIN_KPIS_FIELD) || null);
         return [
-          { key: "kpi_defined", label: "Main KPIs chosen", href: OVERVIEW, done: kpis.length > 0 || has(s("Main KPI")) },
-          { key: "kpi_targets", label: "A target on every KPI", href: OVERVIEW, done: kpis.length > 0 && kpis.every((k) => has(k.target)) },
+          { key: "kpi_defined", label: "Main KPIs chosen", href: OVERVIEW, done: kpis.length > 0 || has(s("Main KPI")), applies: needs.kpis },
+          { key: "kpi_targets", label: "A target on every KPI", href: OVERVIEW, done: kpis.length > 0 && kpis.every((k) => has(k.target)), applies: needs.kpis },
         ];
       })(),
     },
@@ -231,8 +264,8 @@ export function buildClientChecklist(input: ChecklistInput): ClientChecklist {
       defs: [
         // The GA4 / Meta pickers only list accounts 1o8 can already read, so a
         // property or ad account on file means the access exists.
-        { key: "conn_ga4", label: "GA4 property", href: OVERVIEW, done: has(s("GA4Property")) },
-        { key: "access_ga4", label: "GA4 access granted to 1o8", href: ONBOARDING, done: has(s("GA4Property")), manual: true },
+        { key: "conn_ga4", label: "GA4 property", href: OVERVIEW, done: has(s("GA4Property")), applies: needs.ga4 },
+        { key: "access_ga4", label: "GA4 access granted to 1o8", href: ONBOARDING, done: has(s("GA4Property")), manual: true, applies: needs.ga4 },
         { key: "conn_shopify", label: "Shopify store", href: OVERVIEW, done: has(s("ShopifyStore")), field: { key: "ShopifyStore", type: "text" }, applies: needs.web, service: "Website" },
         { key: "access_shopify", label: "Shopify admin access (collaborator)", href: ONBOARDING, done: false, manual: true, applies: needs.web, service: "Website" },
         { key: "conn_klaviyo", label: "Klaviyo key", href: OVERVIEW, done: input.klaviyoConnected, applies: needs.email, service: "Email" },

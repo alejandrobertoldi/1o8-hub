@@ -5,6 +5,8 @@
 // 15-day timeline. Pure, so the preview and the sent email are the same.
 // ═══════════════════════════════════════════════════════════════
 
+import { serviceNeeds, type ServiceNeed } from "./checklist";
+
 export interface WelcomeTeamMember {
   role: string;
   name: string;
@@ -24,6 +26,8 @@ export interface WelcomeEmailInput {
   driveFolderUrl?: string | null;
   /** The client's Access Checklist doc, once it is shared with them. */
   accessChecklistUrl?: string | null;
+  /** The AAC row: its services decide which checklist items are asked for. */
+  rawData?: Record<string, unknown>;
 }
 
 /** Roles shown in "Your dedicated team", in this order (AAC raw_data keys → label). */
@@ -55,68 +59,93 @@ const link = (href: string, text: string) => `<a href="${esc(href)}" style="colo
  * The 1O8 Access Checklist, as the team sends it to clients (the per-client
  * "Access Checklist" docs in the Team Drive, e.g. Merkato's, Dec 2026).
  */
-export const ACCESS_CHECKLIST: { section: string; items: string[] }[] = [
+export type AccessChecklistItem = {
+  html: string;
+  /** Asked for only when the client has a service with one of these needs (see checklist.ts); else always. */
+  needs?: ServiceNeed[];
+};
+export const ACCESS_CHECKLIST: { section: string; items: AccessChecklistItem[] }[] = [
   {
     section: "Access",
     items: [
-      `<strong>Google Analytics</strong>: grant admin access to <strong>analytics@1o8.agency</strong>.`,
-      `<strong>Google Tag Manager</strong>: grant admin access to <strong>analytics@1o8.agency</strong>.`,
-      `<strong>Google Merchant Center</strong>: grant admin access to <strong>analytics@1o8.agency</strong>. If you don't have one set up, our team can help.`,
+      { html: `<strong>Google Analytics</strong>: grant admin access to <strong>analytics@1o8.agency</strong>.`, needs: ["ga4"] },
+      { html: `<strong>Google Tag Manager</strong>: grant admin access to <strong>analytics@1o8.agency</strong>.`, needs: ["ga4"] },
+      { html: `<strong>Google Merchant Center</strong>: grant admin access to <strong>analytics@1o8.agency</strong>. If you don't have one set up, our team can help.`, needs: ["googleAds"] },
     ],
   },
   {
     section: "Paid media",
     items: [
-      `<strong>Google Ads</strong>: send us your Google Ads ID (it can be created with the same email as your Google Analytics account). We'll request admin access from analytics@1o8.agency; please accept the request that arrives in the admin inbox.`,
-      `<strong>Meta Business Manager</strong>: add 1o8 as a Partner with admin access to the Ad account, Pixel, Facebook Page and Instagram (plus catalogs and Lead Ads if you use them). <strong>Partner ID: 251576439049474</strong>.`,
-      `<strong>Facebook Page</strong>: send us your Business Manager ID and we'll request access. Page and ad account need separate permissions: click each asset on the left, grant permissions on the right, then confirm.`,
-      `<strong>TikTok</strong> (if applicable).`,
+      { html: `<strong>Google Ads</strong>: send us your Google Ads ID (it can be created with the same email as your Google Analytics account). We'll request admin access from analytics@1o8.agency; please accept the request that arrives in the admin inbox.`, needs: ["googleAds"] },
+      { html: `<strong>Meta Business Manager</strong>: add 1o8 as a Partner with admin access to the Ad account, Pixel, Facebook Page and Instagram (plus catalogs and Lead Ads if you use them). <strong>Partner ID: 251576439049474</strong>.`, needs: ["meta"] },
+      { html: `<strong>Facebook Page</strong>: send us your Business Manager ID and we'll request access. Page and ad account need separate permissions: click each asset on the left, grant permissions on the right, then confirm.`, needs: ["meta", "social"] },
+      { html: `<strong>TikTok</strong> (if applicable).`, needs: ["meta", "social"] },
     ],
   },
   {
     section: "Website / CMS",
-    items: [`<strong>Shopify</strong>: send us the URL you use to log in and the collaborator request code for your store; we'll request access as a partner.`],
+    items: [{ html: `<strong>Shopify</strong>: send us the URL you use to log in and the collaborator request code for your store; we'll request access as a partner.`, needs: ["web"] }],
   },
   {
     section: "Brand assets",
     items: [
-      `Brand messaging guidelines, logo assets and media style guides (if available).`,
-      `Any pitch, sales or brand decks and marketing assets that help us learn the brand; PR strategy.`,
+      { html: `Brand messaging guidelines, logo assets and media style guides (if available).` },
+      { html: `Any pitch, sales or brand decks and marketing assets that help us learn the brand; PR strategy.` },
     ],
   },
   {
     section: "Creative assets",
     items: [
-      `Fonts, photography, videos and designed assets (via your DAM, Dropbox or Google Drive), in the highest resolution available (.png images, .mp4 videos).`,
-      `Past creative: successful and unsuccessful examples or campaigns.`,
+      { html: `Fonts, photography, videos and designed assets (via your DAM, Dropbox or Google Drive), in the highest resolution available (.png images, .mp4 videos).` },
+      { html: `Past creative: successful and unsuccessful examples or campaigns.` },
     ],
   },
   {
     section: "Product",
-    items: [`Full product catalog: item names, SKUs, UPCs, ASINs, descriptions and details.`],
+    items: [{ html: `Full product catalog: item names, SKUs, UPCs, ASINs, descriptions and details.` }],
   },
   {
     section: "Additional, if applicable",
     items: [
-      `Email lists, historical and sales data, dashboards or reports.`,
-      `Trade show, marketing &amp; promo and content calendars; affiliate information.`,
-      `Retail zip codes for geo-targeting opportunities.`,
+      { html: `Email lists, historical and sales data, dashboards or reports.`, needs: ["email", "kpis"] },
+      { html: `Trade show, marketing &amp; promo and content calendars; affiliate information.` },
+      { html: `Retail zip codes for geo-targeting opportunities.`, needs: ["meta", "googleAds"] },
     ],
   },
 ];
 
 /** How-to links sent with the checklist ("Guides + support"). */
-export const ACCESS_GUIDES: { label: string; url: string }[] = [
-  { label: "Grant admin access to Facebook Business Manager", url: "https://www.facebook.com/business/help/2169003770027706?id=2190812977867143" },
-  { label: "Find your FB Business Manager ID", url: "https://www.facebook.com/business/help/1181250022022158?id=180505742745347" },
-  { label: "Grant Facebook Page edit access", url: "https://www.facebook.com/help/187316341316631" },
-  { label: "Grant access to Google Ads", url: "https://support.google.com/google-ads/answer/6372672?hl=en" },
-  { label: "Grant access to Google Analytics", url: "https://support.google.com/analytics/answer/2884495?hl=en" },
-  { label: "Grant access to Google Merchant Center", url: "https://support.google.com/merchants/answer/12160472?hl=en" },
-  { label: "Grant access to Microsoft Advertising", url: "https://help.ads.microsoft.com/#apex/ads/en/52004/0" },
+export const ACCESS_GUIDES: { label: string; url: string; needs?: ServiceNeed[] }[] = [
+  { label: "Grant admin access to Facebook Business Manager", url: "https://www.facebook.com/business/help/2169003770027706?id=2190812977867143", needs: ["meta"] },
+  { label: "Find your FB Business Manager ID", url: "https://www.facebook.com/business/help/1181250022022158?id=180505742745347", needs: ["meta", "social"] },
+  { label: "Grant Facebook Page edit access", url: "https://www.facebook.com/help/187316341316631", needs: ["meta", "social"] },
+  { label: "Grant access to Google Ads", url: "https://support.google.com/google-ads/answer/6372672?hl=en", needs: ["googleAds"] },
+  { label: "Grant access to Google Analytics", url: "https://support.google.com/analytics/answer/2884495?hl=en", needs: ["ga4"] },
+  { label: "Grant access to Google Merchant Center", url: "https://support.google.com/merchants/answer/12160472?hl=en", needs: ["googleAds"] },
+  { label: "Grant access to Microsoft Advertising", url: "https://help.ads.microsoft.com/#apex/ads/en/52004/0", needs: ["googleAds"] },
 ];
 
+/**
+ * The checklist for one client: items whose services the client doesn't have
+ * are left out (a photo shoot isn't asked for Google Ads or Shopify). With no
+ * services checked yet, everything is asked (serviceNeeds treats it as "all").
+ */
+export function accessChecklistFor(rawData: Record<string, unknown> = {}): {
+  sections: { section: string; items: string[] }[];
+  guides: { label: string; url: string }[];
+} {
+  const needs = serviceNeeds(rawData);
+  const asked = (n?: ServiceNeed[]) => !n || n.some((k) => needs[k]);
+  return {
+    sections: ACCESS_CHECKLIST.map((g) => ({ section: g.section, items: g.items.filter((i) => asked(i.needs)).map((i) => i.html) })).filter(
+      (g) => g.items.length > 0,
+    ),
+    guides: ACCESS_GUIDES.filter((g) => asked(g.needs)).map(({ label, url }) => ({ label, url })),
+  };
+}
+
 export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; html: string } {
+  const checklist = accessChecklistFor(input.rawData);
   const greeting = esc(input.contactName?.trim() || input.clientName);
   const am = input.accountManager;
   const intro = am
@@ -162,11 +191,11 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; 
     ${h2("2. Access checklist")}
     <p style="margin:0 0 8px;">The information, access and assets we need to get started. Please review it and provide access or directions where they apply to your scope.</p>
     ${input.accessChecklistUrl ? `<p style="margin:0 0 8px;">You can also track it in ${link(input.accessChecklistUrl, "your Access Checklist doc")}.</p>` : ""}
-    ${ACCESS_CHECKLIST.map(
+    ${checklist.sections.map(
       (g) => `<p style="margin:12px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${SLATE};">${g.section}</p><ul style="padding-left:20px;margin:4px 0;">${g.items.map(li).join("")}</ul>`,
     ).join("")}
-    <p style="margin:12px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${SLATE};">Guides + support</p>
-    <ul style="padding-left:20px;margin:4px 0;">${ACCESS_GUIDES.map((g) => li(link(g.url, g.label))).join("")}</ul>
+    ${checklist.guides.length ? `<p style="margin:12px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${SLATE};">Guides + support</p>
+    <ul style="padding-left:20px;margin:4px 0;">${checklist.guides.map((g) => li(link(g.url, g.label))).join("")}</ul>` : ""}
     <p style="margin:8px 0 0;">If you run into issues or confusion with any of the above, reach out to your point of contact and we'll set up instructions or a quick call to resolve it.</p>
     ${assets}
 
